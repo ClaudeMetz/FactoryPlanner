@@ -73,6 +73,42 @@ do
     local gui = require("helpers").gui
 
     tests.machines = {
+        testCompactItemFiltersBlueprint = {check=function(context)
+            local f = machine_fixture(context)
+            local player = f.player
+            solver.update(player, f.factory)
+            compact_dialog.rebuild(player, false)
+            local root = lib.globals.ui_state(player).compact_elements.compact_frame
+            local button = gui.require(root, {on_gui_click="act_on_compact_item", line_id=f.first.id,
+                item_category="products", item_index=1})
+            local cursor = player.cursor_stack
+            cursor.set_stack{name="blueprint"}
+            cursor.set_blueprint_entities{{entity_number=1, name="inserter", position={0, 0}}}
+            player.add_to_clipboard(cursor)
+            player.clear_cursor()
+            player.activate_paste()
+            assert(player.is_cursor_blueprint(), "Expected an active paste blueprint")
+            gui.click(player, button)
+            local entity = player.cursor_stack.get_blueprint_entities()[1]
+            assert(entity.filters and entity.filters[1].name == "iron-plate", "Expected an iron plate filter")
+        end},
+        testCompactItemFilterRejectsMultiEntityLibraryBlueprint = {check=function(context)
+            local warning
+            local player = {
+                is_cursor_empty = function() return false end,
+                cursor_stack = context.player.cursor_stack,
+                cursor_record = {
+                    type = "blueprint",
+                    get_blueprint_entities = function()
+                        return {{name="inserter"}, {name="inserter"}}
+                    end
+                },
+                create_local_flying_text = function(spec) warning = spec.text end
+            }
+            assert(not player.cursor_stack.valid_for_read, "Expected an empty cursor stack")
+            lib.cursor.filter_entity(player, prototyper.util.find("items", "iron-plate", "item"))
+            assert(warning and warning[1] == "fp.no_filterable_cursor", "Expected a filter warning")
+        end},
         testMachineRequirementPresentation = {check=function(context)
             local f = machine_fixture(context)
             local classes = context.classes
