@@ -731,8 +731,8 @@ end
 
 -- ** TOP LEVEL **
 --- Updates the whole factory calculations from top to bottom.
---- Assume only the floor in context and its parents need a cache clear,
---- unless the need for a whole cache clear is specified.
+--- Clears the selected floor and its ancestors, plus its descendants when subfloors are folded out.
+--- A full cache clear can be requested for changes affecting the entire factory.
 ---@param player LuaPlayer
 ---@param factory Factory?
 ---@param flush_cache boolean?
@@ -753,6 +753,9 @@ function solver.update(player, factory, flush_cache)
     if flush_cache then
         factory.top_floor:clear_solver_cache("bottom")
     else
+        if lib.globals.preferences(player).fold_out_subfloors then
+            floor:clear_solver_cache("bottom")
+        end
         floor:clear_solver_cache("top")
     end
 

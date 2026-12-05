@@ -1,6 +1,43 @@
 ---@diagnostic disable
 
+local fixtures = require("fixtures")
+local helpers = require("helpers")
+local gui = helpers.gui
 local tests = {}
+
+tests.beacon = {check=function(context)
+    local player, classes = context.player, context.classes
+    local factory = fixtures.factory(context, "folded-out beacon")
+    local top = factory.top_floor
+    local subfloor = classes.Floor.init(2, top.solver)
+    top:insert(subfloor)
+    local line = fixtures.line(context, subfloor, "iron-gear-wheel",
+        helpers.find_machine("assembling-machine-2"))
+    local beacon = classes.Beacon.init(line, prototyper.util.find("beacons", "beacon"))
+    beacon.amount = 1
+    local module = classes.Module.init(prototyper.util.find("modules", "speed-module", "speed"),
+        1, defaults.get_fallback("qualities").proto)
+    beacon.module_set:insert(module)
+    beacon.module_set:normalize({effects=true})
+    line:set_beacon(beacon)
+    fixtures.target(context, factory, "iron-gear-wheel", "product", {type="amount", amount=10})
+    solver.update(player, factory)
+    local original_amount = line.machine.amount
+    assert(original_amount > 0 and subfloor.solver_result_cache, "Expected a solved and cached subfloor")
+
+    lib.globals.preferences(player).fold_out_subfloors = true
+    main_dialog.rebuild(player, true)
+    local frame = lib.globals.main_elements(player).main_frame
+    gui.click(player, gui.require(frame, {on_gui_click="act_on_line_beacon", beacon_id=beacon.id}))
+    local amount = lib.globals.modal_elements(player).beacon_amount
+    amount.text = "8"
+    gui.dispatch(player, amount, defines.events.on_gui_text_changed)
+    gui.dispatch(player, amount, defines.events.on_gui_confirmed)
+
+    assert(beacon.amount == 8, "Expected the edited beacon count")
+    assert(lib.context.get(player, "Floor") == top, "Expected to stay on the top floor")
+    assert(line.machine.amount < original_amount, "Extra beacons must reduce the nested line's machine count")
+end}
 
 -- Input target results
 do
