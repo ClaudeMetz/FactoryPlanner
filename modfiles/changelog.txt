@@ -8,6 +8,7 @@ Date: 00. 00. 0000
   Bugfixes:
     - Fixed a crash when pipetting an agricultural tower (#957)
     - Fixed a crash when trying to handcraft without being a player (#963)
+    - Fixed stale production rates and machine counts after editing recipes in folded-out subfloors (#967)
     - Fixed a crash when clicking a compact dialog item with a library blueprint in hand
 
 ---------------------------------------------------------------------------------------------------
