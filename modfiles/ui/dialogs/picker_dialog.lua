@@ -336,9 +336,8 @@ local function set_item_proto(modal_data, item_proto)
 
     local item_choice_button = modal_elements.item_choice_button
     item_choice_button.sprite = (item_proto) and item_proto.sprite or nil
-    item_choice_button.tags = {mod="fp", on_gui_click="picker_item_choice",
-        flags={cursor=(item_proto ~= nil and item_proto.type ~= "entity"),
-        factoriopedia=(item_proto ~= nil and lib.get_factoriopedia_proto(item_proto) ~= nil)}}
+    item_choice_button.set_tag("flags", {cursor=(item_proto ~= nil and item_proto.type ~= "entity"),
+        factoriopedia=(item_proto ~= nil and lib.get_factoriopedia_proto(item_proto) ~= nil)})
 
     if item_proto then
         local name = (item_proto.temperature) and item_proto.base_name or item_proto.name

@@ -331,7 +331,7 @@ local special_player_handlers = {}
 
 special_player_handlers.on_gui_opened = (function(event)
     -- This should only fire when a UI not associated with FP is opened, so FP's dialogs can close properly
-    return (event.gui_type ~= defines.gui_type.custom or not event.element or event.element.tags.mod ~= "fp")
+    return (event.gui_type ~= defines.gui_type.custom or not event.element or event.element.get_tag("mod") ~= "fp")
 end)
 
 ---@alias PlayerEventHandler fun(player: LuaPlayer, event: PlayerEventData)

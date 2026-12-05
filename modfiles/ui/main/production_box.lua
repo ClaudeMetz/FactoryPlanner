@@ -129,7 +129,7 @@ local function refresh_production_box(player)
         production_box_elements.solver_label.tooltip = {"fp.solver_choice_tt",
             {preferences.per_floor_solver and "fp.pl_floor" or "fp.pl_factory", 1}}
         for _, button in pairs(production_box_elements.solver_table.children) do
-            local solver_name = button.tags--[[@as ChangeSolverTags]].solver
+            local solver_name = button.get_tag("solver")  ---@as SolverName
             local tooltip = {"fp.solver_" .. solver_name .. "_tt"}
             button.tooltip = preferences.per_floor_solver
                 and {"", tooltip, {"fp.solver_apply_factory"}} or tooltip
