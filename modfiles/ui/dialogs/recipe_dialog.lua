@@ -170,9 +170,9 @@ end
 ---@param tags PickRecipeTags
 ---@param action string
 local function handle_recipe_click(player, tags, action)
-    if action == "factoriopedia" then
+    if action == "factoriopedia" or action == "prototype_explorer" then
         local recipe_proto = prototyper.util.find("recipes", tags.recipe_proto_id, nil)  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(recipe_proto))
+        lib.open_prototype_gui(player, recipe_proto, action)
     elseif action == "technology" then
         local recipe_proto = prototyper.util.find("recipes", tags.recipe_proto_id, nil)  ---@as FPRecipePrototype
         if not recipe_proto.enabling_technologies then return end
@@ -281,7 +281,8 @@ local function create_recipe_group_box(modal_data, relevant_group)
         end
 
         button_recipe = table_recipes.add{type="sprite-button", tags=button_tags, style=style,
-            sprite=recipe_proto.sprite, tooltip=tooltip, mouse_button_filter={"left"}}
+            sprite=recipe_proto.sprite, tooltip=tooltip,
+            mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
         if not recipe_proto.custom then button_recipe.elem_tooltip = {type="recipe", name=recipe_name} end
 
         -- Figure out the translated name here so search doesn't have to repeat the work for every character
@@ -471,7 +472,8 @@ listeners.gui = {
             actions_table = {
                 select = {shortcut="left"},
                 technology = {shortcut="shift-left"},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_recipe_click
         },

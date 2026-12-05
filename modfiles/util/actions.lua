@@ -31,6 +31,13 @@ function _actions.show_adjust_weight(flags)
     return flags.simplex
 end
 
+---@param flags GUIActionFlags
+---@return boolean
+function _actions.show_prototype_explorer(flags)
+    -- Buttons that always have a game prototype omit the factoriopedia flag
+    return DEVELOPER_MODE and flags.factoriopedia ~= false
+end
+
 
 -- Shared availability checks; cursor and factoriopedia flags describe whether the action has a target.
 ---@param flags GUIActionFlags
