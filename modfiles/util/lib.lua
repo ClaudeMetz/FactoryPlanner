@@ -64,6 +64,19 @@ function _lib.get_factoriopedia_proto(proto)
 end
 
 
+---@param player LuaPlayer
+---@param proto FPPrototype | FPPackedPrototype
+---@param action string
+function _lib.open_prototype_gui(player, proto, action)
+    local prototype = _lib.get_factoriopedia_proto(proto)
+    if action == "prototype_explorer" then
+        if prototype then player.open_prototype_explorer_gui(prototype--[[@as LuaPrototypeBase]]) end
+    else
+        player.open_factoriopedia_gui(prototype)
+    end
+end
+
+
 ---@param name string
 ---@return boolean
 function _lib.is_special_power_item(name)

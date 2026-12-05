@@ -60,8 +60,8 @@ local function handle_item_button_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, item.abs_diff)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -440,7 +440,8 @@ listeners.gui = {
                 copy = {shortcut="shift-right"},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_item_button_click
         }
