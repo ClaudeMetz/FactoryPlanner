@@ -447,7 +447,7 @@ local function refresh_compact_header(player, factory)
     local dropdown = compact_elements.factory_dropdown
     dropdown.items = factory_names
     dropdown.selected_index = selected_index
-    dropdown.tags = {mod="fp", on_gui_selection_state_changed="select_compact_factory", factory_ids=factory_ids}
+    dropdown.set_tag("factory_ids", factory_ids)
 
     local current_floor = lib.context.get(player, "Floor")  ---@as Floor
     compact_elements.level_label.caption = {"fp.bold_label", {"", {"fp.level"}, " ", current_floor.level}}
@@ -604,7 +604,8 @@ local function build_compact_factory(player)
     local width, _ = get_compact_frame_dimensions(player)
     flow_navigation.style.width = width - 40
 
-    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim"}
+    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim",
+        tags={mod="fp", on_gui_selection_state_changed="select_compact_factory"}}
     dropdown_factory.style.horizontally_squashable = true
     compact_elements["factory_dropdown"] = dropdown_factory
 
@@ -682,8 +683,8 @@ local function handle_ingredient_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, item.amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -697,9 +698,9 @@ local function handle_recipe_click(player, tags, action)
     if action == "open_subfloor" then
         lib.context.set(player, line--[[@as Floor]])
         refresh_compact_factory(player)
-    elseif action == "factoriopedia" then
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
         local proto = relevant_line--[[@as Line]].recipe.proto  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(proto))
+        lib.open_prototype_gui(player, proto, action)
     end
 end
 
@@ -712,8 +713,8 @@ local function handle_module_click(player, tags, action)
     if action == "pipette" then
         player.pipette(prototypes.item[module.proto.name], module.quality_proto.name, true)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(module.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, module.proto, action)
     end
 end
 
@@ -727,8 +728,8 @@ local function handle_machine_click(player, tags, action)
     if action == "pipette" then
         lib.cursor.set_entity(player, line, line.machine)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(line.machine.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, line.machine.proto, action)
     end
 end
 
@@ -743,8 +744,8 @@ local function handle_beacon_click(player, tags, action)
     if action == "pipette" then
         lib.cursor.set_entity(player, line, line.beacon)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(line.beacon.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, line.beacon.proto, action)
     end
 end
 
@@ -781,8 +782,8 @@ local function handle_item_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -836,7 +837,8 @@ factory_listeners.gui = {
                 filter_entity = {shortcut="left", core=true, enable=lib.actions.can_filter_entity},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_ingredient_click
         },
@@ -844,7 +846,8 @@ factory_listeners.gui = {
             name = "act_on_compact_recipe",
             actions_table = {
                 open_subfloor = {shortcut="left", show=has_subfloor},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_recipe_click
         },
@@ -852,7 +855,8 @@ factory_listeners.gui = {
             name = "act_on_compact_module",
             actions_table = {
                 pipette = {input="pipette"},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_module_click
         },
@@ -860,7 +864,8 @@ factory_listeners.gui = {
             name = "act_on_compact_machine",
             actions_table = {
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_machine_click
         },
@@ -868,7 +873,8 @@ factory_listeners.gui = {
             name = "act_on_compact_beacon",
             actions_table = {
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_beacon_click
         },
@@ -878,7 +884,8 @@ factory_listeners.gui = {
                 filter_entity = {shortcut="left", core=true, enable=lib.actions.can_filter_entity},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_item_click
         }

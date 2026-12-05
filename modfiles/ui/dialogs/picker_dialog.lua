@@ -219,7 +219,8 @@ local function add_item_picker(parent_flow, player, selected_group_name)
             flags={cursor=(item_proto.type ~= "entity"),
                 factoriopedia=(lib.get_factoriopedia_proto(item_proto) ~= nil)}}
         local button_item = table_subgroup.add{type="sprite-button", tags=tags, sprite=item_proto.sprite,
-            style=button_style, elem_tooltip=elem_tooltip, mouse_button_filter={"left"}}
+            style=button_style, elem_tooltip=elem_tooltip,
+            mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
         button_item.tooltip = tooltip
 
         -- Figure out the translated name here so search doesn't have to repeat the work for every character
@@ -335,9 +336,8 @@ local function set_item_proto(modal_data, item_proto)
 
     local item_choice_button = modal_elements.item_choice_button
     item_choice_button.sprite = (item_proto) and item_proto.sprite or nil
-    item_choice_button.tags = {mod="fp", on_gui_click="picker_item_choice",
-        flags={cursor=(item_proto ~= nil and item_proto.type ~= "entity"),
-        factoriopedia=(item_proto ~= nil and lib.get_factoriopedia_proto(item_proto) ~= nil)}}
+    item_choice_button.set_tag("flags", {cursor=(item_proto ~= nil and item_proto.type ~= "entity"),
+        factoriopedia=(item_proto ~= nil and lib.get_factoriopedia_proto(item_proto) ~= nil)})
 
     if item_proto then
         local name = (item_proto.temperature) and item_proto.base_name or item_proto.name
@@ -391,7 +391,8 @@ local function add_item_pane(parent_flow, modal_data, item)
 
     local flow_amount = create_flow()
     local item_choice_button = flow_amount.add{type="sprite-button", style="fp_sprite-button_inset",
-        tags={mod="fp", on_gui_click="picker_item_choice"}, mouse_button_filter={"left"}}
+        tags={mod="fp", on_gui_click="picker_item_choice"},
+        mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
     item_choice_button.style.size = 40
     item_choice_button.style.right_margin = 12
     modal_elements["item_choice_button"] = item_choice_button
@@ -719,7 +720,8 @@ listeners.gui = {
             actions_table = {
                 select = {shortcut="left"},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = function(player, _, action)
                 if action ~= "select" then
@@ -728,8 +730,8 @@ listeners.gui = {
                     if not item_proto then return end
                     if action == "pipette" then
                         lib.cursor.pipette_item(player, item_proto)
-                    elseif action == "factoriopedia" then
-                        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item_proto))
+                    elseif action == "factoriopedia" or action == "prototype_explorer" then
+                        lib.open_prototype_gui(player, item_proto, action)
                     end
                     return
                 end
@@ -766,7 +768,8 @@ listeners.gui = {
             actions_table = {
                 select = {shortcut="left"},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = function(player, tags, action)
                 ---@cast tags SelectPickerItemTags
@@ -776,8 +779,8 @@ listeners.gui = {
                     local item_proto = prototyper.util.find("items", tags.item_id, tags.category_id)  ---@as FPItemPrototype
                     if action == "pipette" then
                         lib.cursor.pipette_item(player, item_proto)
-                    elseif action == "factoriopedia" then
-                        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item_proto))
+                    elseif action == "factoriopedia" or action == "prototype_explorer" then
+                        lib.open_prototype_gui(player, item_proto, action)
                     end
                 end
             end

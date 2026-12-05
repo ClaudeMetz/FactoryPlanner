@@ -57,16 +57,15 @@ end
 ---@param proto FPItemPrototype | FPFuelPrototype
 ---@param name string?
 function item_highlights.register(player, button, proto, name)
-    local tags = button.tags  ---@as ItemHighlightTags
-    if tags.context ~= "compact_dialog" and not lib.globals.preferences(player).highlight_items then return end
+    local context = button.get_tag("context")  ---@as ItemHighlightContext
+    if context ~= "compact_dialog" and not lib.globals.preferences(player).highlight_items then return end
 
     local key = proto.type .. "/" .. (name or proto.name)
-    tags.highlight_key = key
-    tags.on_gui_hover = "hover_item"
-    tags.on_gui_leave = "leave_item"
-    button.tags = tags
+    button.set_tag("highlight_key", key)
+    button.set_tag("on_gui_hover", "hover_item")
+    button.set_tag("on_gui_leave", "leave_item")
 
-    local groups = get_state(player, tags.context).groups[tags.context]
+    local groups = get_state(player, context).groups[context]
     groups[key] = groups[key] or {}
     table.insert(groups[key], {button=button, proper_style=button.style.name})
 end
@@ -112,7 +111,7 @@ listeners.gui = {
                 ---@cast tags ItemHighlightTags
                 ---@cast event EventData.on_gui_hover
                 handle_hover_change(player, tags, event)
-                main_dialog.set_tooltip(player, event.element)
+                main_dialog.set_tooltip(player, event.element, tags)
             end
         }
     },

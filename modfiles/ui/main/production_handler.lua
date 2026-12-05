@@ -95,9 +95,9 @@ local function handle_line_recipe_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "factoriopedia" then
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
         local proto = relevant_line.recipe.proto  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(proto))
+        lib.open_prototype_gui(player, proto, action)
     end
 end
 
@@ -121,8 +121,8 @@ local function handle_machine_click(player, tags, action)
     elseif action == "paste" then
         lib.clipboard.paste(player, machine)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(machine.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, machine.proto, action)
     end
 end
 
@@ -170,8 +170,8 @@ local function handle_beacon_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(beacon.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, beacon.proto, action)
     end
 end
 
@@ -226,8 +226,8 @@ local function handle_module_click(player, tags, action)
     elseif action == "pipette" then
         player.pipette(prototypes.item[module.proto.name], module.quality_proto.name, true)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(module.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, module.proto, action)
     end
 end
 
@@ -308,8 +308,8 @@ local function handle_item_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -356,8 +356,8 @@ local function handle_fuel_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, fuel.proto--[[@as FPFuelPrototype]], fuel.amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(fuel.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, fuel.proto, action)
     end
 end
 
@@ -454,7 +454,8 @@ listeners.gui = {
                 copy = {shortcut="shift-right"},
                 paste = {shortcut="shift-left", enable=can_paste_recipe},
                 cut = {shortcut="control-right", enable=can_cut_recipe},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_line_recipe_click
         },
@@ -465,7 +466,8 @@ listeners.gui = {
                 copy = {shortcut="shift-right"},
                 paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_machine_click
         },
@@ -482,7 +484,8 @@ listeners.gui = {
                 paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
                 cut = {shortcut="control-right", enable=lib.actions.can_edit_factory},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_beacon_click
         },
@@ -499,7 +502,8 @@ listeners.gui = {
                 paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
                 cut = {shortcut="control-right", enable=lib.actions.can_edit_factory},
                 pipette = {input="pipette"},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_module_click
         },
@@ -518,7 +522,8 @@ listeners.gui = {
                 paste = {shortcut="shift-left", show=show_item_temperature, enable=lib.actions.can_edit_temperature},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_item_click
         },
@@ -534,7 +539,8 @@ listeners.gui = {
                 paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_fuel_click
         }
