@@ -111,17 +111,34 @@ end
 
 ---@param player LuaPlayer
 ---@param event PlayerEventData
-local function move_held_factory(player, event)
+local function move_factory(player, event)
     if not main_dialog.is_in_focus(player) then return end
-    if lib.globals.main_elements(player).factory_list.search_textfield.text ~= "" then return end
 
-    local factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
-    if not factory then return end
+    local ui_state = lib.globals.ui_state(player)
+    local list_elements = ui_state.main_elements.factory_list
+    local move_up = (event.input_name == "fp_move_up")
 
-    local direction = (event.input_name == "fp_move_up") and "previous" or "next"
-    factory.parent:shift(factory, direction, 1)
+    if ui_state.held_object_id then  -- shift factory position
+        local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
+        if not held_factory or list_elements.search_textfield.text ~= "" then return end
+        local direction = (move_up) and "previous" or "next"
+        held_factory.parent:shift(held_factory, direction, 1)
+        lib.gui.run_refresh(player, "factory_list")
+    else  -- change selected factory
+        local selected_row = list_elements.selected_row
+        if not selected_row then return end
 
-    lib.gui.run_refresh(player, "factory_list")
+        local listbox = list_elements.factory_listbox
+        local offset = (move_up) and -1 or 1
+        local adjacent_row = listbox.children[selected_row.get_index_in_parent() + offset]
+        if not adjacent_row then return end
+
+        local adjacent_id = adjacent_row.get_tag("factory_id")  ---@as ObjectID
+        local adjacent_factory = OBJECT_INDEX[adjacent_id]  ---@as Factory
+        lib.context.set(player, adjacent_factory)
+        lib.gui.run_refresh(player, "all")
+        listbox.parent.scroll_to_element(list_elements.selected_row)
+    end
 end
 
 ---@param player LuaPlayer
@@ -166,6 +183,7 @@ local function refresh_factory_list(player)
     local factory_list_elements = main_elements.factory_list
     local listbox = factory_list_elements.factory_listbox
     listbox.clear()
+    factory_list_elements.selected_row = nil
 
     if selected_factory ~= nil then  -- only need to run this if any factory exists
         local search_term = helpers.multilingual_to_lower(main_elements.factory_list["search_textfield"].text)
@@ -181,8 +199,9 @@ local function refresh_factory_list(player)
             local matched = (string.find(helpers.multilingual_to_lower(factory.name), search_term, 1, true) ~= nil)
 
             if matched or selected then  -- always show selected factory
-                local button_flow = listbox.add{type="flow", direction="horizontal"}
+                local button_flow = listbox.add{type="flow", direction="horizontal", tags={factory_id=factory.id}}
                 button_flow.style.horizontal_spacing = 0
+                if selected then factory_list_elements.selected_row = button_flow end
 
                 local placeable = (held_factory ~= nil and held_factory ~= factory)
                 local move_button  ---@type LuaGuiElement
@@ -534,8 +553,8 @@ listeners.gui = {
 }  ---@as GUIListenerDefinition
 
 listeners.player = {
-    fp_move_up = move_held_factory,
-    fp_move_down = move_held_factory,
+    fp_move_up = move_factory,
+    fp_move_down = move_factory,
 
     fp_focus_searchfield = function(player, _)
         if main_dialog.is_in_focus(player) then toggle_factory_search(player) end
