@@ -164,9 +164,9 @@ end
 -- General handler for setting a previously stored tooltip on any element
 ---@param player LuaPlayer
 ---@param element LuaGuiElement
-function main_dialog.set_tooltip(player, element)
+---@param tags Tags
+function main_dialog.set_tooltip(player, element, tags)
     local ui_state = lib.globals.ui_state(player)
-    local tags = element.tags
 
     -- Split into contexts so they can be cleared when the GUI is rebuilt
     local tooltips = ui_state.tooltips[tags.context]
@@ -221,9 +221,9 @@ listeners.gui = {
     on_gui_hover = {
         {
             name = "set_tooltip",
-            handler = function(player, _, event)
+            handler = function(player, tags, event)
                 ---@cast event EventData.on_gui_hover
-                main_dialog.set_tooltip(player, event.element)
+                main_dialog.set_tooltip(player, event.element, tags)
             end
         }
     }

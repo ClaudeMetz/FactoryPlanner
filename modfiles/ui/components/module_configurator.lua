@@ -211,7 +211,7 @@ function module_configurator.refresh_modules_flow(player, update_only)
 
         -- Update the UI instead of rebuilding it so the slider can be dragged properly
         for _, frame in pairs(modules_flow.children) do
-            local module_id = frame.tags.module_id
+            local module_id = frame.get_tag("module_id")  ---@as ObjectID?
             if module_id == nil then
                 frame.destroy()  -- destroy empty frame as it'll be re-added below
             else

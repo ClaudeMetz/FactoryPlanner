@@ -447,7 +447,7 @@ local function refresh_compact_header(player, factory)
     local dropdown = compact_elements.factory_dropdown
     dropdown.items = factory_names
     dropdown.selected_index = selected_index
-    dropdown.tags = {mod="fp", on_gui_selection_state_changed="select_compact_factory", factory_ids=factory_ids}
+    dropdown.set_tag("factory_ids", factory_ids)
 
     local current_floor = lib.context.get(player, "Floor")  ---@as Floor
     compact_elements.level_label.caption = {"fp.bold_label", {"", {"fp.level"}, " ", current_floor.level}}
@@ -604,7 +604,8 @@ local function build_compact_factory(player)
     local width, _ = get_compact_frame_dimensions(player)
     flow_navigation.style.width = width - 40
 
-    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim"}
+    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim",
+        tags={mod="fp", on_gui_selection_state_changed="select_compact_factory"}}
     dropdown_factory.style.horizontally_squashable = true
     compact_elements["factory_dropdown"] = dropdown_factory
 
