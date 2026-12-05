@@ -14,6 +14,74 @@ local function move(player, direction)
 end
 
 return {
+    testSelectFactoryWithArrows = {check=function(context)
+        local player = context.player
+        local first = fixtures.factory(context, "Match first")
+        local district = first.parent
+        local function add_factory(name, archived)
+            local factory = context.classes.Factory.init(name, "sequential")
+            factory.archived = archived
+            district:insert(factory)
+            return factory
+        end
+        local archived = add_factory("Match archived", true)
+        local middle = add_factory("Other", false)
+        local last = add_factory("Match last", false)
+        local last_archived = add_factory("Last archived", true)
+        main_dialog.rebuild(player, true)
+        local ui = lib.globals.ui_state(player)
+        local function expect_selected(factory)
+            assert(lib.context.get(player, "Factory") == factory, "Unexpected factory selection")
+            assert(gui.require(ui.main_elements.main_frame, {on_gui_click="act_on_factory",
+                factory_id=factory.id}).toggled, "Selected factory row must be highlighted")
+        end
+
+        move(player, "up")
+        expect_selected(first)
+        move(player, "down")
+        expect_selected(middle)
+        move(player, "up")
+        expect_selected(first)
+        assert(first.next == archived and archived.next == middle, "Selection must preserve factory order")
+
+        move(player, "down")
+        expect_selected(middle)
+        ui.main_elements.factory_list.search_textfield.text = "MATCH"
+        lib.gui.run_refresh(player, "factory_list")
+        move(player, "down")
+        expect_selected(last)
+        assert(not gui.find(ui.main_elements.main_frame, {on_gui_click="act_on_factory", factory_id=middle.id}),
+            "The previously selected row must disappear when excluded by the filter")
+        move(player, "down")
+        expect_selected(last)
+
+        gui.click(player, gui.require(ui.main_elements.main_frame, {on_gui_click="toggle_districts_view"}))
+        assert(ui.districts_view, "District overview must be open")
+        move(player, "up")
+        expect_selected(first)
+        move(player, "down")
+        expect_selected(last)
+        assert(ui.districts_view and ui.main_elements.districts_box.main_flow.parent.visible,
+            "Factory navigation must keep the district overview open")
+
+        ui.modal_dialog_type = "factory"
+        move(player, "up")
+        expect_selected(last)
+        ui.modal_dialog_type = nil
+        ui.main_elements.main_frame.visible = false
+        move(player, "up")
+        expect_selected(last)
+        ui.main_elements.main_frame.visible = true
+
+        ui.main_elements.factory_list.search_textfield.text = ""
+        lib.context.set(player, archived)
+        lib.gui.run_refresh(player, "all")
+        move(player, "down")
+        expect_selected(last_archived)
+        move(player, "up")
+        expect_selected(archived)
+    end},
+
     testMoveFactoryWithArrows = {check=function(context)
         local player, classes = context.player, context.classes
         local selected = fixtures.factory(context, "Selected")
@@ -28,8 +96,6 @@ return {
         ui.main_elements.factory_list.search_textfield.text = "Moving"
         lib.gui.run_refresh(player, "factory_list")
 
-        move(player, "up")
-        assert(district.first == selected, "Arrows without a held object must do nothing")
         pick_up(player, "pick_up_factory", "factory_id", moving)
         move(player, "up")
         move(player, "down")
@@ -85,6 +151,7 @@ return {
     testMoveRecipeAndSubfloorWithArrows = {check=function(context)
         local player = context.player
         local factory = fixtures.factory(context, "Selected")
+        factory.parent:insert(context.classes.Factory.init("Other", "sequential"))
         local top = factory.top_floor
         local first = fixtures.line(context, top, "iron-plate")
         first:change_machine_to_default(player)
@@ -105,6 +172,7 @@ return {
         move(player, "down")
         move(player, "down")
         assert(top.first == first and first.next == subfloor and subfloor.next == nil)
+        assert(lib.context.get(player, "Factory") == factory, "Moving a subfloor must preserve factory selection")
         pick_up(player, "pick_up_line", "line_id", subfloor)
 
         lib.context.set(player, subfloor)

@@ -2,6 +2,7 @@
 Version: 0.00.00
 Date: 00. 00. 0000
   Features:
+    - Added Up and Down arrow navigation in the factory list
   Changes:
     - Bumped the required Factorio version to 2.1.26
   Bugfixes:
