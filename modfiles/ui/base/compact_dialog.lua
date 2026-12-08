@@ -3,7 +3,7 @@
 ---@return integer width
 ---@return integer maximal_height
 local function get_compact_frame_dimensions(player)
-    local scaled_resolution = lib.gui.calculate_scaled_resolution(player)
+    local scaled_resolution = lib.gui.get_layout_resolution(player)
     local compact_width_percentage = lib.globals.preferences(player).compact_width_percentage
     local width = scaled_resolution.width * (compact_width_percentage / 100)  ---@as integer
     local maximal_height = scaled_resolution.height * 0.8  ---@as integer

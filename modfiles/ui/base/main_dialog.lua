@@ -4,7 +4,7 @@ main_dialog = {}
 ---@return DisplayResolution
 function main_dialog.get_dimensions(player)
     local preferences = lib.globals.preferences(player)
-    local scaled_resolution = lib.gui.calculate_scaled_resolution(player)
+    local scaled_resolution = lib.gui.get_layout_resolution(player)
     local width = math.floor(scaled_resolution.width * preferences.main_width_percentage / 100)
     local height = math.floor(scaled_resolution.height * preferences.main_height_percentage / 100)
 
@@ -15,7 +15,8 @@ end
 ---@param player LuaPlayer
 ---@return integer
 function main_dialog.get_content_width(player)
-    return main_dialog.get_dimensions(player).width - MAGIC_NUMBERS.list_width - (3 * MAGIC_NUMBERS.frame_spacing)
+    local reserved_width = MAGIC_NUMBERS.list_width + (3 * MAGIC_NUMBERS.frame_spacing)
+    return main_dialog.get_dimensions(player).width - reserved_width
 end
 
 

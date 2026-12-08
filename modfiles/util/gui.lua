@@ -168,9 +168,12 @@ end
 
 ---@param player LuaPlayer
 ---@return DisplayResolution
-function _gui.calculate_scaled_resolution(player)
+function _gui.get_layout_resolution(player)
     local resolution, scale = player.display_resolution, player.display_scale
-    return {width=math.ceil(resolution.width / scale), height=math.ceil(resolution.height / scale)}
+    return {
+        width = math.max(800, math.ceil(resolution.width / scale)),
+        height = math.max(450, math.ceil(resolution.height / scale))
+    }
 end
 
 ---@param textfield LuaGuiElement
