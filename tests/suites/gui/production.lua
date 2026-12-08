@@ -1,6 +1,43 @@
 ---@diagnostic disable
 
+local fixtures = require("fixtures")
+local helpers = require("helpers")
+local gui = helpers.gui
 local tests = {}
+
+tests.beacon = {check=function(context)
+    local player, classes = context.player, context.classes
+    local factory = fixtures.factory(context, "folded-out beacon")
+    local top = factory.top_floor
+    local subfloor = classes.Floor.init(2, top.solver)
+    top:insert(subfloor)
+    local line = fixtures.line(context, subfloor, "iron-gear-wheel",
+        helpers.find_machine("assembling-machine-2"))
+    local beacon = classes.Beacon.init(line, prototyper.util.find("beacons", "beacon"))
+    beacon.amount = 1
+    local module = classes.Module.init(prototyper.util.find("modules", "speed-module", "speed"),
+        1, defaults.get_fallback("qualities").proto)
+    beacon.module_set:insert(module)
+    beacon.module_set:normalize({effects=true})
+    line:set_beacon(beacon)
+    fixtures.target(context, factory, "iron-gear-wheel", "product", {type="amount", amount=10})
+    solver.update(player, factory)
+    local original_amount = line.machine.amount
+    assert(original_amount > 0 and subfloor.solver_result_cache, "Expected a solved and cached subfloor")
+
+    lib.globals.preferences(player).fold_out_subfloors = true
+    main_dialog.rebuild(player, true)
+    local frame = lib.globals.main_elements(player).main_frame
+    gui.click(player, gui.require(frame, {on_gui_click="act_on_line_beacon", beacon_id=beacon.id}))
+    local amount = lib.globals.modal_elements(player).beacon_amount
+    amount.text = "8"
+    gui.dispatch(player, amount, defines.events.on_gui_text_changed)
+    gui.dispatch(player, amount, defines.events.on_gui_confirmed)
+
+    assert(beacon.amount == 8, "Expected the edited beacon count")
+    assert(lib.context.get(player, "Floor") == top, "Expected to stay on the top floor")
+    assert(line.machine.amount < original_amount, "Extra beacons must reduce the nested line's machine count")
+end}
 
 -- Input target results
 do
@@ -73,6 +110,42 @@ do
     local gui = require("helpers").gui
 
     tests.machines = {
+        testCompactItemFiltersBlueprint = {check=function(context)
+            local f = machine_fixture(context)
+            local player = f.player
+            solver.update(player, f.factory)
+            compact_dialog.rebuild(player, false)
+            local root = lib.globals.ui_state(player).compact_elements.compact_frame
+            local button = gui.require(root, {on_gui_click="act_on_compact_item", line_id=f.first.id,
+                item_category="products", item_index=1})
+            local cursor = player.cursor_stack
+            cursor.set_stack{name="blueprint"}
+            cursor.set_blueprint_entities{{entity_number=1, name="inserter", position={0, 0}}}
+            player.add_to_clipboard(cursor)
+            player.clear_cursor()
+            player.activate_paste()
+            assert(player.is_cursor_blueprint(), "Expected an active paste blueprint")
+            gui.click(player, button)
+            local entity = player.cursor_stack.get_blueprint_entities()[1]
+            assert(entity.filters and entity.filters[1].name == "iron-plate", "Expected an iron plate filter")
+        end},
+        testCompactItemFilterRejectsMultiEntityLibraryBlueprint = {check=function(context)
+            local warning
+            local player = {
+                is_cursor_empty = function() return false end,
+                cursor_stack = context.player.cursor_stack,
+                cursor_record = {
+                    type = "blueprint",
+                    get_blueprint_entities = function()
+                        return {{name="inserter"}, {name="inserter"}}
+                    end
+                },
+                create_local_flying_text = function(spec) warning = spec.text end
+            }
+            assert(not player.cursor_stack.valid_for_read, "Expected an empty cursor stack")
+            lib.cursor.filter_entity(player, prototyper.util.find("items", "iron-plate", "item"))
+            assert(warning and warning[1] == "fp.no_filterable_cursor", "Expected a filter warning")
+        end},
         testMachineRequirementPresentation = {check=function(context)
             local f = machine_fixture(context)
             local classes = context.classes
@@ -141,8 +214,7 @@ do
     tests.surplus = {
         testSurplusRecipeCreatesSubfloor = {check=function(context)
             local c, player = helpers.collector(), context.player
-            local factory = build_factory(context.classes, player,
-                {"test-solver-gear", "test-solver-plate"})
+            local factory = build_factory(context, {"test-solver-gear", "test-solver-plate"})
             local product = add_product(context.classes, factory, "test-solver-gear", 5)
 
             solver.update(player, factory)
@@ -162,9 +234,6 @@ do
                 prototyper.util.find("machines", "test-solver-machine", "test-solver"))
             solver.update(player, factory)
             -- Surplus-driven recipes can define subfloors, including nested ones
-            local player_table = lib.globals.player_table(player)
-            player_table.realm:insert(factory.parent)
-            lib.context.set(player, factory)
             main_dialog.rebuild(player, false)
             local button = gui.require(lib.globals.main_elements(player).main_frame,
                 {on_gui_click="act_on_line_recipe", line_id=consumer.id})

@@ -88,7 +88,7 @@ do
         local function visit(element)
             local matches = true
             for key, value in pairs(tags) do
-                if element.tags[key] ~= value then matches = false; break end
+                if element.get_tag(key) ~= value then matches = false; break end
             end
             if matches then
                 assert(not found, "Ambiguous GUI element: " .. serpent.line(tags))

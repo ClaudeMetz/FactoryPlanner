@@ -3,7 +3,7 @@
 ---@return integer width
 ---@return integer maximal_height
 local function get_compact_frame_dimensions(player)
-    local scaled_resolution = lib.gui.calculate_scaled_resolution(player)
+    local scaled_resolution = lib.gui.get_layout_resolution(player)
     local compact_width_percentage = lib.globals.preferences(player).compact_width_percentage
     local width = scaled_resolution.width * (compact_width_percentage / 100)  ---@as integer
     local maximal_height = scaled_resolution.height * 0.8  ---@as integer
@@ -75,12 +75,15 @@ end
 local function determine_column_counts(floor, available_columns)
     local row_counts = {}  ---@type CompactRowCounts[]
     for line in floor:iterator() do
-        local counts = {products = #line.products, ingredients = #line.ingredients,
+        local counts = {products = 0, ingredients = 0,
             machines = (line.beacon ~= nil) and 2 or 1}
         for _, category in ipairs{"products", "ingredients"} do
             for _, item in pairs(line[category]) do
-                if (item.target_amount or 0) > 0 and item:get_remaining_amount() > 0 then
+                if not item.proto.special then
                     counts[category] = counts[category] + 1
+                    if (item.target_amount or 0) > 0 and item:get_remaining_amount() > 0 then
+                        counts[category] = counts[category] + 1
+                    end
                 end
             end
         end
@@ -274,9 +277,9 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
     local column_count = metadata.column_counts[item_category]
     local item_table = metadata.parent.add{type="table", column_count=column_count}
 
-    local first_special_index = nil  -- keep catalysts and fuel before power
     for _, target in ipairs{true, false} do
         for index, item in pairs(line[item_category]) do
+            if item.proto.special then goto skip_item end
             local part_amount = target and (item.target_amount or 0) or item:get_remaining_amount()
             if part_amount <= 0 and (target or item.amount ~= 0) then goto skip_item end
 
@@ -284,7 +287,6 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local flags = {
                 target = target,
                 entity = (type == "entity"),
-                special = (type == "entity" and proto.special),
                 cursor = (type ~= "entity"),
                 factoriopedia = (lib.get_factoriopedia_proto(proto) ~= nil)
             }
@@ -293,8 +295,6 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local part_color = "default"
             if target then
                 part_color = "green"
-            elseif flags.special and item_category == "ingredients" then
-                part_color = "blue"
             end
             if relevant_line.done then part_color = part_color .. "_grayscale" end
             local title = target
@@ -312,26 +312,22 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local tags = {mod="fp", on_gui_click="act_on_compact_item", line_id=line.id,
                 item_category=item_category, item_index=index, context="compact_dialog", flags=flags}
 
-            if flags.special then
-                amount, number_tooltip = lib.format.special_amount(proto.name, part_amount)
-            else
-                -- items/s/machine does not make sense for lines with subfloors, show items/s instead
-                local machine_amount = (line.class == "Line") and line--[[@as Line]].machine.amount or nil
-                amount, number_tooltip, secondary_amount = item_views.process_item(metadata.player, proto,
-                    part_amount, machine_amount)
-                if amount == -1 then goto skip_item end  -- an amount of -1 means it was below the margin of error
+            -- items/s/machine does not make sense for lines with subfloors, show items/s instead
+            local machine_amount = (line.class == "Line") and line--[[@as Line]].machine.amount or nil
+            amount, number_tooltip, secondary_amount = item_views.process_item(metadata.player, proto,
+                part_amount, machine_amount)
+            if amount == -1 then goto skip_item end  -- an amount of -1 means it was below the margin of error
 
-                if type == "fluid" and item_category == "ingredients" and line.class ~= "Floor" then  ---@cast line Line
-                    local temperature_data = line.recipe.temperature_data[proto.name]
-                    table.insert(name_line, temperature_data.annotation)
+            if type == "fluid" and item_category == "ingredients" and line.class ~= "Floor" then  ---@cast line Line
+                local temperature_data = line.recipe.temperature_data[proto.name]
+                table.insert(name_line, temperature_data.annotation)
 
-                    local temperature = line.recipe:get_temperature(proto)
-                    if temperature == nil then
-                        part_color = "orange"
-                        temperature_line = {"fp.no_temperature_configured"}
-                    else
-                        temperature_line = {"fp.configured_temperature", temperature}
-                    end
+                local temperature = line.recipe:get_temperature(proto)
+                if temperature == nil then
+                    part_color = "orange"
+                    temperature_line = {"fp.no_temperature_configured"}
+                else
+                    temperature_line = {"fp.configured_temperature", temperature}
                 end
             end
 
@@ -339,17 +335,10 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local tooltip = {"", name_line, temperature_line, number_line}
             local style = "fflib_slot_button_" .. part_color
 
-            local insertion_index = not flags.special and first_special_index or nil
-            local position = insertion_index or (#item_table.children + 1)
             local button = item_table.add{type="sprite-button", tags=tags, sprite=proto.sprite, number=amount,
                 secondary_number=secondary_amount, style=style, mouse_button_filter={"left-and-right"},
-                raise_hover_events=true, index=insertion_index}
+                raise_hover_events=true}
             metadata.tooltips[button.index] = tooltip
-
-            if insertion_index then
-                first_special_index = insertion_index + 1
-            end
-            if flags.special then first_special_index = first_special_index or position end
 
             item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
 
@@ -390,10 +379,9 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
 
         -- Keep catalysts before additional ingredients
         local button = item_table.add{type="sprite-button", sprite=proto.sprite, number=amount,
-            secondary_number=secondary_amount, tags=tags, style=style, index=first_special_index,
+            secondary_number=secondary_amount, tags=tags, style=style,
             mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = {"", name_line, temperature_line, number_line}
-        if first_special_index then first_special_index = first_special_index + 1 end
 
         item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
     end
@@ -433,7 +421,7 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
 
         local button = item_table.add{type="sprite-button", tags=tags, sprite=fuel.proto.sprite, style=style,
             number=amount, secondary_number=secondary_amount, mouse_button_filter={"left-and-right"},
-            raise_hover_events=true, index=first_special_index}
+            raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
         item_highlights.register(metadata.player, button, fuel.proto--[[@as FPFuelPrototype]], fuel:get_name_with_temperature())
@@ -459,7 +447,7 @@ local function refresh_compact_header(player, factory)
     local dropdown = compact_elements.factory_dropdown
     dropdown.items = factory_names
     dropdown.selected_index = selected_index
-    dropdown.tags = {mod="fp", on_gui_selection_state_changed="select_compact_factory", factory_ids=factory_ids}
+    dropdown.set_tag("factory_ids", factory_ids)
 
     local current_floor = lib.context.get(player, "Floor")  ---@as Floor
     compact_elements.level_label.caption = {"fp.bold_label", {"", {"fp.level"}, " ", current_floor.level}}
@@ -485,11 +473,10 @@ local function refresh_compact_header(player, factory)
     local table_items = item_frame.add{type="table", column_count=column_count, style="filter_slot_table"}
 
     for index, ingredient in pairs(current_floor.ingredients) do
+        if ingredient.proto.special then goto skip_ingredient end
         local amount, number_tooltip, secondary_amount
         local proto = ingredient.proto
-        local special = (proto.type == "entity" and proto.special)
         local flags = {
-            special = special,
             cursor = (proto.type ~= "entity"),
             factoriopedia = (lib.get_factoriopedia_proto(proto) ~= nil)
         }
@@ -502,12 +489,8 @@ local function refresh_compact_header(player, factory)
         local tags = {mod="fp", on_gui_click="act_on_compact_ingredient", floor_id=current_floor.id, item_index=index,
             context="compact_dialog", flags=flags}
 
-        if flags.special then
-            amount, number_tooltip = lib.format.special_amount(proto.name, ingredient.amount)
-        else
-            amount, number_tooltip, secondary_amount = item_views.process_item(player, proto, ingredient.amount, nil)
-            if amount == -1 then goto skip_ingredient end  -- an amount of -1 means it was below the margin of error
-        end
+        amount, number_tooltip, secondary_amount = item_views.process_item(player, proto, ingredient.amount, nil)
+        if amount == -1 then goto skip_ingredient end  -- an amount of -1 means it was below the margin of error
 
         local style = "fflib_slot_button_default"
         local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""  ---@type LocalisedString
@@ -621,7 +604,8 @@ local function build_compact_factory(player)
     local width, _ = get_compact_frame_dimensions(player)
     flow_navigation.style.width = width - 40
 
-    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim"}
+    local dropdown_factory = flow_navigation.add{type="drop-down", style="fp_drop-down_slim",
+        tags={mod="fp", on_gui_selection_state_changed="select_compact_factory"}}
     dropdown_factory.style.horizontally_squashable = true
     compact_elements["factory_dropdown"] = dropdown_factory
 
@@ -699,8 +683,8 @@ local function handle_ingredient_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, item.amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -714,9 +698,9 @@ local function handle_recipe_click(player, tags, action)
     if action == "open_subfloor" then
         lib.context.set(player, line--[[@as Floor]])
         refresh_compact_factory(player)
-    elseif action == "factoriopedia" then
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
         local proto = relevant_line--[[@as Line]].recipe.proto  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(proto))
+        lib.open_prototype_gui(player, proto, action)
     end
 end
 
@@ -729,8 +713,8 @@ local function handle_module_click(player, tags, action)
     if action == "pipette" then
         player.pipette(prototypes.item[module.proto.name], module.quality_proto.name, true)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(module.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, module.proto, action)
     end
 end
 
@@ -744,8 +728,8 @@ local function handle_machine_click(player, tags, action)
     if action == "pipette" then
         lib.cursor.set_entity(player, line, line.machine)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(line.machine.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, line.machine.proto, action)
     end
 end
 
@@ -760,8 +744,8 @@ local function handle_beacon_click(player, tags, action)
     if action == "pipette" then
         lib.cursor.set_entity(player, line, line.beacon)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(line.beacon.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, line.beacon.proto, action)
     end
 end
 
@@ -798,8 +782,8 @@ local function handle_item_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, item.proto, amount)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -853,7 +837,8 @@ factory_listeners.gui = {
                 filter_entity = {shortcut="left", core=true, enable=lib.actions.can_filter_entity},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_ingredient_click
         },
@@ -861,7 +846,8 @@ factory_listeners.gui = {
             name = "act_on_compact_recipe",
             actions_table = {
                 open_subfloor = {shortcut="left", show=has_subfloor},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_recipe_click
         },
@@ -869,7 +855,8 @@ factory_listeners.gui = {
             name = "act_on_compact_module",
             actions_table = {
                 pipette = {input="pipette"},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_module_click
         },
@@ -877,7 +864,8 @@ factory_listeners.gui = {
             name = "act_on_compact_machine",
             actions_table = {
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_machine_click
         },
@@ -885,7 +873,8 @@ factory_listeners.gui = {
             name = "act_on_compact_beacon",
             actions_table = {
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
-                factoriopedia = {shortcut="alt-left"}
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_beacon_click
         },
@@ -895,7 +884,8 @@ factory_listeners.gui = {
                 filter_entity = {shortcut="left", core=true, enable=lib.actions.can_filter_entity},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_item_click
         }

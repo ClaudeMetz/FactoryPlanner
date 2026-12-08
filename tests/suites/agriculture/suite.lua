@@ -1,1 +1,3 @@
-return {{name="normal", cases={testAgriculturePrototypes=require("suite.plants")}}}
+local plants = require("suite.plants")
+
+return {{name="normal", setup={plants.setup}, cases={testAgriculturePrototypes=plants}}}

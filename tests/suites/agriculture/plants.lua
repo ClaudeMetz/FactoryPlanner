@@ -2,7 +2,7 @@
 
 local helpers = require("helpers")
 
--- Reproduce fishing towers without depending on Maraxsis or Space Age assets.
+-- Reproduce fishing towers without depending on Maraxsis or Space Age assets
 return {
     setup = function()
         local icon = "__base__/graphics/icons/raw-fish.png"
@@ -76,8 +76,11 @@ return {
                     found[machine.name] = true
                     if machine.name == "test-tower-" .. name then
                         c.check(machine.speed == 48, name .. ": tower capacity changed")
-                        c.check(machine.surface_conditions[1].min == 1000,
-                            name .. ": tower surface restriction lost")
+                        c.check(machine.prototype_category == "agricultural_tower",
+                            name .. ": tower prototype category missing")
+                        c.check(machine.compatible_locations.vulcanus == true
+                            and machine.compatible_locations.aquilo == false,
+                            name .. ": tower pressure restriction lost")
                     end
                 end
                 c.check(found["test-tower-both"], name .. ": overlapping restricted tower missing")

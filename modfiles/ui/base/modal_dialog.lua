@@ -35,7 +35,7 @@ local CONTEXT_MENU_WIDTH = 310
 ---@param player LuaPlayer
 ---@return integer
 local function get_dialog_maximal_height(player)
-    return math.floor(lib.gui.calculate_scaled_resolution(player).height * 0.90)
+    return math.floor(lib.gui.get_layout_resolution(player).height * 0.90)
 end
 
 ---@param player LuaPlayer
@@ -295,7 +295,7 @@ function modal_dialog.open_context_menu(player, menu_tags, handler, actions, loc
     local action_counter = 0
     local flags = menu_tags.flags  ---@as GUIActionFlags?
 
-    for _, action in pairs(actions) do
+    for _, action in ipairs(actions) do
         if not lib.actions.is_visible(action, flags) then goto continue end
 
         ---@class ChooseContextActionTags
