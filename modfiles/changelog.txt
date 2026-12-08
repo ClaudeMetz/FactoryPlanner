@@ -7,6 +7,7 @@ Date: 00. 00. 0000
     - Bumped the required Factorio version to 2.1.26
     - Improved compatibility with Maraxis fishing towers (#900) (Thanks clifffrey!)
     - Added the factory name and purpose to generated constant combinator descriptions
+    - Added an icon to mining recipes and deposit ingredients to make them distinct
   Bugfixes:
     - Fixed a crash when pipetting an agricultural tower (#957)
     - Fixed a crash when trying to handcraft without being a player (#963)

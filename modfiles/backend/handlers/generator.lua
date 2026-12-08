@@ -267,7 +267,8 @@ function generator.recipes.generate(context)
             recipe.factoriopedia_id = {type="entity", name=proto.name}
             recipe.additional_unlock_requirements = {{type="entity", name=proto.name}}
             recipe.localised_name = {"", proto.localised_name, " ", {"fp.mining_recipe"}}
-            recipe.sprite = main_product.type .. "/" .. main_product.name
+            local sprite = "fp_resource_" .. proto.name
+            recipe.sprite = helpers.is_valid_sprite_path(sprite) and sprite or (main_product.type .. "/" .. main_product.name)
             recipe.order = proto.order
             recipe.categories = {[proto.resource_category] = true}
             recipe.allowed_effects = {speed=true, productivity=true, quality=true, consumption=true, pollution=true}
@@ -774,11 +775,13 @@ function generator.items.generate(context)
     -- Deposits and lakes match the entities/tiles that recipe generation created recipes for
     for _, proto in pairs(context.resource_deposits) do
         local item_name = "custom-" .. proto.name
+        local sprite = "fp_resource_" .. proto.name
+        if not helpers.is_valid_sprite_path(sprite) then sprite = "entity/" .. proto.name end
         custom_items[item_name] = {
             name = item_name,
             factoriopedia_id = {type="entity", name=proto.name},
             localised_name = {"", proto.localised_name, " ", {"fp.deposit"}},
-            sprite = "entity/" .. proto.name,
+            sprite = sprite,
             hidden = true,
             order = proto.order
         }
