@@ -35,7 +35,7 @@ local CONTEXT_MENU_WIDTH = 310
 ---@param player LuaPlayer
 ---@return integer
 local function get_dialog_maximal_height(player)
-    return math.floor(lib.gui.calculate_scaled_resolution(player).height * 0.90)
+    return math.floor(lib.gui.get_layout_resolution(player).height * 0.90)
 end
 
 ---@param player LuaPlayer
