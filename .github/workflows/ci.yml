@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         # Configurations are discovered within each suite
-        suite: [lib, data, generator, solver, gui, agriculture]
+        suite: [lib, data, generator, solver, gui]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v7

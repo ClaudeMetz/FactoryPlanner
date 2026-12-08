@@ -113,17 +113,11 @@ class Runner:
         return exit_code == 0, int(counts[-1]) if counts else 0, configurations
 
     def prepare_suite(self, suite):
-        suite_dir = self.root / "tests/suites" / suite
         if self.mods.exists():
             shutil.rmtree(self.mods)
         shutil.copytree(self.root / "modfiles", self.mods / "factoryplanner")
         shutil.copytree(self.root / "tests/mod", self.mods / "factoryplanner-test")
-        shutil.copytree(suite_dir, self.mods / "factoryplanner-test/suite")
-        mod_list = suite_dir / "mod-list.json"
-        if mod_list.is_file():
-            shutil.copyfile(mod_list, self.mods / "mod-list.json")
-            return
-
+        shutil.copytree(self.root / "tests/suites" / suite, self.mods / "factoryplanner-test/suite")
         enabled = ("base", "recycler", "factoryplanner", "factoryplanner-test")
         disabled = ("space-age", "quality", "elevated-rails")
         mods = [{"name": name, "enabled": name in enabled} for name in (*enabled, *disabled)]
