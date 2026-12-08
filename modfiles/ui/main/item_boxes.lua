@@ -343,10 +343,11 @@ end
 ---@param tags {item_category: ItemCategory}
 local function put_items_into_cursor(player, tags, _)
     local preferences = lib.globals.preferences(player)
-    local relevant_floor = lib.context.get(player, "Floor")  ---@as Floor
+    local factory = lib.context.get(player, "Factory")  ---@as Factory
+    local floor = lib.context.get(player, "Floor")  ---@as Floor
 
     local item_filters = {}
-    for _, item in pairs(relevant_floor[tags.item_category .. "s"]) do
+    for _, item in pairs(floor[tags.item_category .. "s"]) do
         local amount = item.amount * preferences.timescale
         if amount > MAGIC_NUMBERS.margin_of_error and item.proto.type ~= "entity" then
             table.insert(item_filters, {
@@ -358,7 +359,11 @@ local function put_items_into_cursor(player, tags, _)
             })
         end
     end
-    lib.cursor.set_item_combinator(player, item_filters)
+    local unit = (preferences.timescale == 1) and "/s" or "/min"
+    local category = (tags.item_category == "product") and "Products" or "Ingredients"
+    local purpose = category .. " (" .. unit .. ")"
+    local description = lib.cursor.describe_factory_combinator(player, factory, purpose)
+    lib.cursor.set_item_combinator(player, item_filters, description)
 
     main_dialog.toggle(player)
 end
