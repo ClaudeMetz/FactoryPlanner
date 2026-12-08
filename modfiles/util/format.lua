@@ -24,18 +24,18 @@ function _format.number(number, precision)
 end
 
 local prefixes = {"", "kilo", "mega", "giga", "tera", "peta", "exa", "zetta", "yotta"}
+local prefix_symbols = {"", "k", "M", "G", "T", "P", "E", "Z", "Y"}
 local units = {
     ["W"] = {"fp.unit_watt"},
     ["E/m"] = {"", {"fp.unit_emissions"}, "/", {"fp.unit_minute"}}
 }
 
--- Returns string representing the given power
 ---@param value number
----@param unit "W" | "E/m"
 ---@param precision integer
----@return LocalisedString formatted_number
+---@return string formatted_number
+---@return integer scale_counter
 ---@return number display_value
-function _format.SI_value(value, unit, precision)
+local function format_SI_number(value, precision)
     local sign = (value >= 0) and "" or "-"
     value = math.abs(value)
 
@@ -53,8 +53,27 @@ function _format.SI_value(value, unit, precision)
     local formatted_number = lib.format.number(value, precision)
     local display_value = (tonumber(formatted_number) or value) * scale
     if sign == "-" then display_value = -display_value end
+    return sign .. formatted_number, scale_counter, display_value
+end
+
+---@param value number
+---@param unit "W" | "E/m"
+---@param precision integer
+---@return LocalisedString formatted_number
+---@return number display_value
+function _format.SI_value(value, unit, precision)
+    local formatted_number, scale_counter, display_value = format_SI_number(value, precision)
     local prefix = scale_counter == 0 and "" or {"fp.prefix_" .. prefixes[scale_counter + 1]}
-    return {"", sign .. formatted_number .. " ", prefix, units[unit]}, display_value
+    return {"", formatted_number .. " ", prefix, units[unit]}, display_value
+end
+
+---@param value number
+---@param unit "W" | "E/m"
+---@param precision integer
+---@return string formatted_number
+function _format.SI_string(value, unit, precision)
+    local formatted_number, scale_counter = format_SI_number(value, precision)
+    return formatted_number .. " " .. prefix_symbols[scale_counter + 1] .. unit
 end
 
 
