@@ -193,6 +193,26 @@ end
 
 
 ---@param player LuaPlayer
+---@param blueprint_entity BlueprintEntity
+local function update_filtered_blueprint(player, blueprint_entity)
+    if not player.cursor_stack_temporary or player.cursor_record then
+        set_cursor_blueprint(player, {blueprint_entity})
+        return
+    end
+
+    -- Edit the temporary blueprint in place to keep its preview rotation
+    local cursor = player.cursor_stack  ---@cast cursor -nil
+    cursor.set_blueprint_entities({blueprint_entity}, false)
+
+    -- Adding a blueprint to the clipboard consumes the supplied stack
+    local inventory = game.create_inventory(1)
+    inventory[1].set_stack(cursor)
+    player.add_to_clipboard(inventory[1])
+    inventory.destroy()
+end
+
+
+---@param player LuaPlayer
 ---@param cursor_entity CursorEntityData
 ---@param item_proto FPItemPrototype | FPFuelPrototype
 local function filter_inserter(player, cursor_entity, item_proto)
@@ -233,7 +253,7 @@ local function filter_inserter(player, cursor_entity, item_proto)
 
             new_filter.index = filter_count + 1
             table.insert(blueprint_entity.filters, new_filter)
-            set_cursor_blueprint(player, {blueprint_entity})
+            update_filtered_blueprint(player, blueprint_entity)
         end
     else
         set_cursor_blueprint(player, {
@@ -272,7 +292,7 @@ local function filter_splitter(player, cursor_entity, item_proto)
     if cursor_entity.type == "blueprint" then
         local blueprint_entity = cursor_entity.entity  ---@as BlueprintEntity
         blueprint_entity.filter = new_filter
-        set_cursor_blueprint(player, {blueprint_entity})
+        update_filtered_blueprint(player, blueprint_entity)
     else
         set_cursor_blueprint(player, {
             {
@@ -330,7 +350,7 @@ local function filter_mining_drill(player, cursor_entity, item_proto)
 
             new_filter.index = filter_count + 1
             table.insert(blueprint_entity.filter.filters, new_filter)
-            set_cursor_blueprint(player, {blueprint_entity})
+            update_filtered_blueprint(player, blueprint_entity)
         end
     else
         set_cursor_blueprint(player, {
@@ -380,7 +400,7 @@ local function filter_asteroid_collector(player, cursor_entity, item_proto)
 
             new_filter.index = filter_count + 1
             table.insert(blueprint_entity["chunk-filter"], new_filter)
-            set_cursor_blueprint(player, {blueprint_entity})
+            update_filtered_blueprint(player, blueprint_entity)
         end
     else
         set_cursor_blueprint(player, {
@@ -413,7 +433,7 @@ local function filter_pump(player, cursor_entity, item_proto)
     if cursor_entity.type == "blueprint" then
         local blueprint_entity = cursor_entity.entity  ---@as BlueprintEntity
         blueprint_entity.fluid_filter = new_filter
-        set_cursor_blueprint(player, {blueprint_entity})
+        update_filtered_blueprint(player, blueprint_entity)
     else
         set_cursor_blueprint(player, {
             {

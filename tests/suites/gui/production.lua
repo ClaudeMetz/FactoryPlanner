@@ -120,14 +120,19 @@ do
                 item_category="products", item_index=1})
             local cursor = player.cursor_stack
             cursor.set_stack{name="blueprint"}
-            cursor.set_blueprint_entities{{entity_number=1, name="inserter", position={0, 0}}}
+            local direction = defines.direction.east
+            cursor.set_blueprint_entities{{entity_number=1, name="inserter", position={0, 0}, direction=direction}}
             player.add_to_clipboard(cursor)
             player.clear_cursor()
             player.activate_paste()
             assert(player.is_cursor_blueprint(), "Expected an active paste blueprint")
+            local item_number = player.cursor_stack.item_number
             gui.click(player, button)
-            local entity = player.cursor_stack.get_blueprint_entities()[1]
+            cursor = player.cursor_stack
+            local entity = cursor.get_blueprint_entities()[1]
             assert(entity.filters and entity.filters[1].name == "iron-plate", "Expected an iron plate filter")
+            assert(entity.direction == direction, "Expected the blueprint's entity direction to be preserved")
+            assert(cursor.item_number == item_number, "Expected to keep the held blueprint and its preview rotation")
         end},
         testCompactItemFilterRejectsMultiEntityLibraryBlueprint = {check=function(context)
             local warning
