@@ -26,6 +26,10 @@ do
     configurations[#configurations + 1] = {name="item-recipes", setup={case.setup}, cases={testItemRecipeEligibility=case}}
 end
 do
+    local case = require("suite.agriculture")
+    configurations[#configurations + 1] = {name="agriculture", cases={testAgriculturePrototypes=case}}
+end
+do
     local case = require("suite.research-durability")
     configurations[#configurations + 1] = {name="research-durability", setup={case.setup}, cases={testResearchDurability=case}}
 end
