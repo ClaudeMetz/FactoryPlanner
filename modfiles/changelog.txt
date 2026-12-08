@@ -13,6 +13,7 @@ Date: 00. 00. 0000
     - Fixed stale production rates and machine counts after editing recipes in folded-out subfloors (#967)
     - Fixed a crash when resizing the Factorio window to a small size (#972)
     - Fixed a crash when clicking a compact dialog item with a library blueprint in hand
+    - Fixed that entity orientation was not preserved when adding a filter
 
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.22
