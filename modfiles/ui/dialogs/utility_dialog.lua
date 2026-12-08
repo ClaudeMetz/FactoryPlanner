@@ -368,19 +368,21 @@ local function handle_item_combinator(player, tags, event)
         ---@param proto FPItemPrototype
         ---@param amount number
         local function describe_item(direction, proto, amount)
-            local unit = (timescale == 1) and "/s" or "/m"
+            local precision = MAGIC_NUMBERS.formatting_precision
+            local formatted_amount
             if proto.special then
-                unit = lib.is_special_power_item(proto.name) and " W" or "/m"
+                local unit = lib.is_special_power_item(proto.name) and "W" or "E/m"
+                formatted_amount = lib.format.SI_string(amount, unit, precision)
             elseif proto.fixed_unit then
-                unit = ""
+                formatted_amount = lib.format.number(amount, precision)
             else
-                amount = amount * timescale
+                local unit = (timescale == 1) and "/s" or "/m"
+                formatted_amount = lib.format.number(amount * timescale, precision) .. unit
             end
             local icon = (proto.type == "entity") and "[img=" .. proto.sprite .. "]"
                 or "[" .. proto.type .. "=" .. (proto.base_name or proto.name) .. "]"
             local temperature = proto.temperature and " (" .. proto.temperature .. "°C)" or ""
-            table.insert(description, direction .. " " .. icon .. temperature .. " "
-                .. lib.format.number(amount, MAGIC_NUMBERS.formatting_precision) .. unit)
+            table.insert(description, direction .. " " .. icon .. temperature .. " " .. formatted_amount)
         end
 
         local icons = {}  ---@type BlueprintSignalIcon[]
