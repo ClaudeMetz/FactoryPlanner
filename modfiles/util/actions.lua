@@ -103,7 +103,10 @@ end
 function _actions.can_add_recipe(flags)
     if flags.archived then return false, {"fp.factory_archived_edit"} end
     local has_recipe = flags.consume and flags.can_consume or (not flags.consume and flags.can_produce)
-    if not has_recipe then return false, {"fp.item_has_no_recipes"} end
+    if not has_recipe then
+        local production_type = flags.consume and "consume" or "produce"
+        return false, {"fp.item_has_no_recipe", {"fp.no_recipe_" .. production_type}}
+    end
     return true
 end
 
