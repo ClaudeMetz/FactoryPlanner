@@ -97,10 +97,23 @@ function _cursor.set_entity(player, line, object)
     return true
 end
 
+
+---@param player LuaPlayer
+---@param factory Factory
+---@param purpose string
+---@return string
+function _cursor.describe_factory_combinator(player, factory, purpose)
+    local attach_products = lib.globals.preferences(player).attach_factory_products
+    local name = factory:tostring(attach_products, true)  ---@cast name string
+    return (name ~= "") and (name .. "  ·  " .. purpose) or purpose
+end
+
+
 ---@param player LuaPlayer
 ---@param item_filters BlueprintLogisticFilter[]
+---@param description string?
 ---@param metadata BlueprintMetadata?
-function _cursor.set_item_combinator(player, item_filters, metadata)
+function _cursor.set_item_combinator(player, item_filters, description, metadata)
     local slot_index = 1
     for _, filter in pairs(item_filters) do
         -- Make sure amounts < 1 are not excluded, and the int32 limit is not exceeded
@@ -112,6 +125,7 @@ function _cursor.set_item_combinator(player, item_filters, metadata)
     local blueprint_entity = {
         entity_number = 1,
         name = "constant-combinator",
+        player_description = description,
         position = {0, 0},
         control_behavior = {
             sections = {
@@ -137,6 +151,7 @@ local function add_to_item_combinator(player, blueprint_entity, item_proto, amou
     local timescale = lib.globals.preferences(player).timescale
     local item_signals, filter_matched = {}, false
     local item_name = item_proto.base_name or item_proto.name
+    local description
 
     do
         if not blueprint_entity then goto skip_cursor end
@@ -151,6 +166,7 @@ local function add_to_item_combinator(player, blueprint_entity, item_proto, amou
         local section = sections--[[@cast -nil]].sections--[[@cast -nil]][1]
         if section--[[@cast -nil]].group then goto skip_cursor end
 
+        description = blueprint_entity.player_description
         for _, filter in pairs(section--[[@cast -nil]].filters or {}) do
             if item_proto.type == (filter.type or "item") and item_name == filter.name then
                 filter.count = filter.count + (amount * timescale)  ---@as int32
@@ -172,7 +188,7 @@ local function add_to_item_combinator(player, blueprint_entity, item_proto, amou
         })
     end
 
-    _cursor.set_item_combinator(player, item_signals)
+    _cursor.set_item_combinator(player, item_signals, description)
 end
 
 

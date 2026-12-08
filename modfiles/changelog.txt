@@ -2,10 +2,11 @@
 Version: 0.00.00
 Date: 00. 00. 0000
   Features:
-    - Added Up and Down arrow navigation in the factory list
+    - Added Up and Down arrow key navigation in the factory list
   Changes:
     - Bumped the required Factorio version to 2.1.26
     - Improved compatibility with Maraxis fishing towers (#900) (Thanks clifffrey!)
+    - Added the factory name and purpose to generated constant combinator descriptions
   Bugfixes:
     - Fixed a crash when pipetting an agricultural tower (#957)
     - Fixed a crash when trying to handcraft without being a player (#963)

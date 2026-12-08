@@ -344,6 +344,8 @@ end
 ---@param event EventData.on_gui_click
 local function handle_item_combinator(player, tags, event)
     local modal_data = lib.globals.modal_data(player)  ---@as UtilityDialogModalData
+    local preferences = lib.globals.preferences(player)
+    local factory = lib.context.get(player, "Factory")  ---@as Factory
     local item_filters = {}
 
     for _, item in pairs(modal_data.required_items) do
@@ -358,10 +360,12 @@ local function handle_item_combinator(player, tags, event)
         ::skip_item::
     end
 
+    local purpose = event.shift and "Missing components" or "Required components"
+    local combinator_description = lib.cursor.describe_factory_combinator(player, factory, purpose)
+
     local metadata
     if tags.blueprint then
-        local factory = lib.context.get(player, "Factory")  ---@as Factory
-        local timescale = lib.globals.preferences(player).timescale
+        local timescale = preferences.timescale
         local description = {}
 
         ---@param direction string
@@ -412,7 +416,7 @@ local function handle_item_combinator(player, tags, event)
         end
         metadata = {label=factory.name, icons=icons, description=table.concat(description, "\n")}
     end
-    lib.cursor.set_item_combinator(player, item_filters, metadata)
+    lib.cursor.set_item_combinator(player, item_filters, combinator_description, metadata)
 
     lib.gui.close_dialog(player, "cancel")
     main_dialog.toggle(player)
