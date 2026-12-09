@@ -16,7 +16,7 @@ end
 return {
     testSelectFactoryWithArrows = {check=function(context)
         local player = context.player
-        local first = fixtures.factory(context, "Match first")
+        local first = fixtures.factory(context, "First")
         local district = first.parent
         local function add_factory(name, archived)
             local factory = context.classes.Factory.init(name, "sequential")
@@ -24,9 +24,9 @@ return {
             district:insert(factory)
             return factory
         end
-        local archived = add_factory("Match archived", true)
-        local middle = add_factory("Other", false)
-        local last = add_factory("Match last", false)
+        local archived = add_factory("Archived", true)
+        local middle = add_factory("Middle", false)
+        local last = add_factory("Last", false)
         local last_archived = add_factory("Last archived", true)
         main_dialog.rebuild(player, true)
         local ui = lib.globals.ui_state(player)
@@ -46,19 +46,15 @@ return {
 
         move(player, "down")
         expect_selected(middle)
-        ui.main_elements.factory_list.search_textfield.text = "MATCH"
-        lib.gui.run_refresh(player, "factory_list")
         move(player, "down")
         expect_selected(last)
-        assert(not gui.find(ui.main_elements.main_frame, {on_gui_click="act_on_factory", factory_id=middle.id}),
-            "The previously selected row must disappear when excluded by the filter")
         move(player, "down")
         expect_selected(last)
 
         gui.click(player, gui.require(ui.main_elements.main_frame, {on_gui_click="toggle_districts_view"}))
         assert(ui.districts_view, "District overview must be open")
         move(player, "up")
-        expect_selected(first)
+        expect_selected(middle)
         move(player, "down")
         expect_selected(last)
         assert(ui.districts_view and ui.main_elements.districts_box.main_flow.parent.visible,
@@ -73,7 +69,6 @@ return {
         expect_selected(last)
         ui.main_elements.main_frame.visible = true
 
-        ui.main_elements.factory_list.search_textfield.text = ""
         lib.context.set(player, archived)
         lib.gui.run_refresh(player, "all")
         move(player, "down")
@@ -93,19 +88,10 @@ return {
         district:insert(moving)
         main_dialog.rebuild(player, true)
         local ui = lib.globals.ui_state(player)
-        ui.main_elements.factory_list.search_textfield.text = "Moving"
-        lib.gui.run_refresh(player, "factory_list")
 
         pick_up(player, "pick_up_factory", "factory_id", moving)
         move(player, "up")
-        move(player, "down")
-        assert(moving.previous == archived and moving.next == nil, "Searching must disable arrow movement")
-        assert(ui.held_object_id == moving.id, "Searching must preserve move mode")
-        ui.main_elements.factory_list.search_textfield.text = ""
-        lib.gui.run_refresh(player, "factory_list")
-        move(player, "up")
-        assert(district.first == moving and moving.next == selected,
-            "Clearing search must restore movement, skipping archived factories")
+        assert(district.first == moving and moving.next == selected, "Movement must skip archived factories")
         assert(ui.held_object_id == moving.id, "Arrow movement must retain the held object")
         assert(lib.context.get(player, "Factory") == selected, "Moving must preserve factory selection")
         move(player, "up")

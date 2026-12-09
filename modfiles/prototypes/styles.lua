@@ -156,18 +156,6 @@ styles["fp_button_frame"] = {
     selected_clicked_graphical_set = styles.frame_button.default_graphical_set,
 }
 
--- Text button in the style of icon tool buttons, for use in the title bar
-styles["fp_button_frame_tool"] = {
-    type = "button_style",
-    parent = "frame_button",
-    font = "heading-2",
-    default_font_color = {0.9, 0.9, 0.9},
-    minimal_width = 0,
-    height = 24,
-    right_padding = 8,
-    left_padding = 8
-}
-
 styles["fp_button_push"] = {
     type = "button_style",
     height = 26,
