@@ -3,11 +3,13 @@ Version: 0.00.00
 Date: 00. 00. 0000
   Features:
     - Added Up and Down arrow key navigation in the factory list
+    - Added hover highlighting of same items to the district overview (#942)
   Changes:
-    - Bumped the required Factorio version to 2.1.26
     - Improved compatibility with Maraxis fishing towers (#900) (Thanks clifffrey!)
+    - Adjusted the presentation of highlighting of same item buttons
     - Added the factory name and purpose to generated constant combinator descriptions
     - Added an icon to mining recipes and deposit ingredients to make them distinct
+    - Bumped the required Factorio version to 2.1.26
   Bugfixes:
     - Fixed a crash when pipetting an agricultural tower (#957)
     - Fixed a crash when trying to handcraft without being a player (#963)

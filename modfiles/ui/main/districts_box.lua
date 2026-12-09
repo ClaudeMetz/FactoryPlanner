@@ -150,6 +150,7 @@ local function build_items_flow(player, parent, district)
             style=style, sprite=item.proto.sprite, tags=tags, raise_hover_events=true,
             mouse_button_filter={"left-and-right"}}
         tooltips.districts_box[button.index] = tooltip
+        item_highlights.register(player, button, item.proto)
     end
 
     local max_count = math.max(#prod_table.children, #ingr_table.children)
@@ -293,6 +294,7 @@ local function refresh_districts_box(player)
 
     local main_elements = player_table.ui_state.main_elements
     if main_elements.main_frame == nil then return end
+    item_highlights.reset(player, "districts_box")
 
     local visible = player_table.ui_state.districts_view
     local main_flow = main_elements.districts_box.main_flow

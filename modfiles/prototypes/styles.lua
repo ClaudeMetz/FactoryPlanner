@@ -258,6 +258,30 @@ for _, color in pairs{"default", "grey", "red", "orange", "yellow", "green", "cy
     }
 end
 
+local slot_outline = {
+    filename = "__factoryplanner__/graphics/slot-outline.png",
+    position = {0, 0},
+    corner_size = 8,
+    scale = 0.5,
+    tint = {0.84, 0.84, 0.84}
+}
+
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+    local name = "fflib_slot_button_" .. color
+    local outlined = {type="button_style", parent=name}
+    for _, state in ipairs{"default", "hovered", "clicked", "disabled"} do
+        local key = state .. "_graphical_set"
+        local graphics = styles[name][key]
+        outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=slot_outline}
+    end
+    styles[name .. "_outlined"] = outlined
+    styles[name .. "_grayscale_outlined"] = {
+        type = "button_style",
+        parent = name .. "_outlined",
+        draw_grayscale_picture = true
+    }
+end
+
 styles["fflib_slot_button_disabled"] = {
     type = "button_style",
     parent = "fflib_slot_button_default",

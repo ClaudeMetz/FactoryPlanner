@@ -1,7 +1,7 @@
 item_highlights = {}
 
 ---@alias ItemHighlightGroups table<string, {button: LuaGuiElement, proper_style: string}[]>
----@alias ItemHighlightContext "compact_dialog" | "production_table" | "item_boxes"
+---@alias ItemHighlightContext "compact_dialog" | "production_table" | "item_boxes" | "districts_box"
 ---@class ItemHighlightState
 ---@field groups table<ItemHighlightContext, ItemHighlightGroups>
 ---@field active_key string?
@@ -18,7 +18,12 @@ item_highlights = {}
 ---@return ItemHighlightState
 local function get_state(player, context)
     local ui_state = lib.globals.ui_state(player)
-    local elements = (context == "compact_dialog") and ui_state.compact_elements or ui_state.main_elements
+    local elements = ui_state.main_elements
+    if context == "compact_dialog" then
+        elements = ui_state.compact_elements
+    elseif context == "districts_box" then
+        elements = ui_state.main_elements.districts_box
+    end
     elements.item_highlights = elements.item_highlights or {groups={}}
     return elements.item_highlights
 end
@@ -30,7 +35,7 @@ local function set_highlight(state, key, highlighted)
     for _, groups in pairs(state.groups) do
         for _, data in ipairs(groups[key] or {}) do
             if data.button.valid then
-                data.button.style = highlighted and "fflib_slot_button_pink" or data.proper_style
+                data.button.style = highlighted and (data.proper_style .. "_outlined") or data.proper_style
             end
         end
     end
@@ -58,7 +63,8 @@ end
 ---@param name string?
 function item_highlights.register(player, button, proto, name)
     local context = button.get_tag("context")  ---@as ItemHighlightContext
-    if context ~= "compact_dialog" and not lib.globals.preferences(player).highlight_items then return end
+    if (context == "production_table" or context == "item_boxes")
+        and not lib.globals.preferences(player).highlight_items then return end
 
     local key = proto.type .. "/" .. (name or proto.name)
     button.set_tag("highlight_key", key)
