@@ -208,8 +208,8 @@ local function prepare_item_buttons(player, factory, item_category)
         ---@class AddTopLevelItemTags
         ---@field item_category ItemCategory
         local tags = {mod="fp", on_gui_click="add_top_level_item", item_category=item_category}
-        local definition = {type="sprite-button", tags=tags, sprite="utility/add",
-            enabled=(not factory.archived), tooltip=tooltip, style="fp_sprite-button_inset",
+        local definition = {type="sprite-button", tags=tags, sprite="fp_add_inset",
+            enabled=(not factory.archived), tooltip=tooltip, style="fp_sprite-button_inset_add",
             mouse_button_filter={"left"}}
         table.insert(buttons, {definition=definition, is_add_button=true})
     end

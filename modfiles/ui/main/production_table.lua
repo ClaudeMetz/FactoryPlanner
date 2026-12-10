@@ -200,8 +200,8 @@ local function add_module_flow(parent_flow, module_set, metadata)
         ---@class AddModuleTags
         ---@field object_id ObjectID
         local tags = {mod="fp", on_gui_click="add_module", object_id=module_set.parent.id}
-        local module_button = parent_flow.add{type="sprite-button", tags=tags, sprite="utility/add",
-            tooltip=module_tooltip, style="fp_sprite-button_inset", mouse_button_filter={"left"},
+        local module_button = parent_flow.add{type="sprite-button", tags=tags, sprite="fp_add_inset",
+            tooltip=module_tooltip, style="fp_sprite-button_inset_add", mouse_button_filter={"left"},
             enabled=(not metadata.archive_open)}
         module_button.style.top_margin = 4
         module_button.style.padding = 4
@@ -269,8 +269,8 @@ function builders.beacon(line, parent_flow, metadata)
         ---@class AddLineBeaconTags
         ---@field line_id ObjectID
         local tags = {mod="fp", on_gui_click="add_line_beacon", line_id=line.id}
-        local button = parent_flow.add{type="sprite-button", tags=tags, sprite="utility/add", tooltip=tooltip,
-            style="fp_sprite-button_inset", mouse_button_filter={"left"}, enabled=(not metadata.archive_open)}
+        local button = parent_flow.add{type="sprite-button", tags=tags, sprite="fp_add_inset", tooltip=tooltip,
+            style="fp_sprite-button_inset_add", mouse_button_filter={"left"}, enabled=(not metadata.archive_open)}
         button.style.margin = 4
         button.style.padding = 4
     else
