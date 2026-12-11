@@ -237,13 +237,15 @@ listeners.player = {
         local player_table = lib.globals.player_table(player)
         player_table.translation_tables = lib.translator.get_all(player.index)
 
-        modal_dialog.set_searchfield_state(player)  -- enables searchfields if possible
+        lib.gui.set_searchfield_state(player)
     end),
 
     on_player_joined_game = (function(_, event)
         lib.translator.on_player_joined_game(event)
     end),
-    on_player_locale_changed = (function(_, event)
+    on_player_locale_changed = (function(player, event)
+        lib.globals.player_table(player).translation_tables = nil
+        lib.gui.set_searchfield_state(player)
         lib.translator.on_player_locale_changed(event)
     end),
     on_string_translated = (function(_, event)

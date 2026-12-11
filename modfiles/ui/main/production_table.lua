@@ -698,6 +698,7 @@ local function refresh_production_table(player)
     end
 
     render_lines(floor, 0)
+    if main_elements.title_bar.search_term then item_highlights.apply_search(player, "production_table") end
 end
 
 

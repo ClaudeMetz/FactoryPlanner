@@ -186,6 +186,24 @@ function _gui.setup_numeric_textfield(textfield, decimal, negative)
     textfield.allow_negative = (negative or false)
 end
 
+---@param player LuaPlayer
+function _gui.set_searchfield_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
+    local ready = player_table.translation_tables ~= nil
+
+    ---@param searchfield LuaGuiElement
+    local function update(searchfield)
+        if not searchfield then return end
+        searchfield.enabled = ready
+        searchfield.tooltip = ready and {"fp.searchfield_tt"} or
+            {"fp.warning_with_icon", {"fp.searchfield_not_ready_tt"}}
+    end
+
+    if ui_state.main_elements.title_bar then update(ui_state.main_elements.title_bar.search_textfield) end
+    if ui_state.modal_data then update(ui_state.modal_data.modal_elements.search_textfield) end
+end
+
 ---@param textfield LuaGuiElement
 function _gui.select_all(textfield)
     textfield.focus()

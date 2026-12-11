@@ -444,6 +444,7 @@ local function refresh_item_boxes(player)
     local height = math.min(rows, MAX_ROWS) * MAGIC_NUMBERS.item_button_size
     render_item_box(player, "product", products, product_columns, height)
     render_item_box(player, "ingredient", ingredients, ingredient_columns, height)
+    if main_elements.title_bar.search_term then item_highlights.apply_search(player, "item_boxes") end
 end
 
 ---@param player LuaPlayer

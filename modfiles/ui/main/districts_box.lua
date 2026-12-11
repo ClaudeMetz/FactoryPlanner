@@ -315,6 +315,7 @@ local function refresh_districts_box(player)
         if district == held_district then passed_held = true end
         build_district_frame(player, district, location_items, held_district, passed_held)
     end
+    if main_elements.title_bar.search_term then item_highlights.apply_search(player, "districts_box") end
 end
 
 ---@param player LuaPlayer

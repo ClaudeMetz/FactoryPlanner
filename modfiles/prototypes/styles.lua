@@ -270,31 +270,36 @@ local slot_outline = {
     tint = {0.84, 0.84, 0.84}
 }
 
+local search_outline = table.deepcopy(slot_outline)
+search_outline.tint = {1, 0.82, 0.45}
+
 styles["fp_button_factory_search_match"] = {
     type = "button_style",
     parent = "list_box_item",
-    default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=slot_outline},
+    default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=search_outline},
     selected_graphical_set = {
         base = styles.button.selected_graphical_set.base,
         shadow = styles.button.selected_graphical_set.shadow,
-        glow = slot_outline
+        glow = search_outline
     }
 }
 
 for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
     local name = "fflib_slot_button_" .. color
-    local outlined = {type="button_style", parent=name}
-    for _, state in ipairs{"default", "hovered", "clicked", "disabled"} do
-        local key = state .. "_graphical_set"
-        local graphics = styles[name][key]
-        outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=slot_outline}
+    for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
+        local outlined = {type="button_style", parent=name}
+        for _, state in ipairs{"default", "hovered", "clicked", "disabled"} do
+            local key = state .. "_graphical_set"
+            local graphics = styles[name][key]
+            outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=outline}
+        end
+        styles[name .. suffix] = outlined
+        styles[name .. "_grayscale" .. suffix] = {
+            type = "button_style",
+            parent = name .. suffix,
+            draw_grayscale_picture = true
+        }
     end
-    styles[name .. "_outlined"] = outlined
-    styles[name .. "_grayscale_outlined"] = {
-        type = "button_style",
-        parent = name .. "_outlined",
-        draw_grayscale_picture = true
-    }
 end
 
 styles["fflib_slot_button_disabled"] = {

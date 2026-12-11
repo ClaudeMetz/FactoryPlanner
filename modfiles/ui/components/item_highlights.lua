@@ -1,6 +1,15 @@
 item_highlights = {}
 
----@alias ItemHighlightGroups table<string, {button: LuaGuiElement, proper_style: string}[]>
+---@type table<ItemHighlightContext, boolean>
+local searchable_contexts = {item_boxes=true, production_table=true, districts_box=true}
+
+---@class ItemHighlightGroup
+---@field type ItemType
+---@field name string
+---@field buttons {button: LuaGuiElement, proper_style: string}[]
+---@field matches_search boolean
+
+---@alias ItemHighlightGroups table<string, ItemHighlightGroup>
 ---@alias ItemHighlightContext "compact_dialog" | "production_table" | "item_boxes" | "districts_box"
 ---@class ItemHighlightState
 ---@field groups table<ItemHighlightContext, ItemHighlightGroups>
@@ -28,16 +37,23 @@ local function get_state(player, context)
     return elements.item_highlights
 end
 
+---@param group ItemHighlightGroup
+---@param hovered boolean
+local function update_outline(group, hovered)
+    local suffix = ""
+    if group.matches_search then suffix = "_search_match"
+    elseif hovered then suffix = "_outlined" end
+    for _, data in ipairs(group.buttons) do
+        data.button.style = data.proper_style .. suffix
+    end
+end
+
 ---@param state ItemHighlightState
 ---@param key string
----@param highlighted boolean
-local function set_highlight(state, key, highlighted)
+---@param hovered boolean
+local function set_highlight(state, key, hovered)
     for _, groups in pairs(state.groups) do
-        for _, data in ipairs(groups[key] or {}) do
-            if data.button.valid then
-                data.button.style = highlighted and (data.proper_style .. "_outlined") or data.proper_style
-            end
-        end
+        if groups[key] then update_outline(groups[key], hovered) end
     end
 end
 
@@ -63,17 +79,54 @@ end
 ---@param name string?
 function item_highlights.register(player, button, proto, name)
     local context = button.get_tag("context")  ---@as ItemHighlightContext
-    if (context == "production_table" or context == "item_boxes")
-        and not lib.globals.preferences(player).highlight_items then return end
+    local item_name = name or proto.name
+    local key = proto.type .. "/" .. item_name
 
-    local key = proto.type .. "/" .. (name or proto.name)
-    button.set_tag("highlight_key", key)
-    button.set_tag("on_gui_hover", "hover_item")
-    button.set_tag("on_gui_leave", "leave_item")
+    local always_highlight = context == "compact_dialog" or context == "districts_box"
+    if always_highlight or lib.globals.preferences(player).highlight_items then
+        button.set_tag("highlight_key", key)
+        button.set_tag("on_gui_hover", "hover_item")
+        button.set_tag("on_gui_leave", "leave_item")
+    end
 
     local groups = get_state(player, context).groups[context]
-    groups[key] = groups[key] or {}
-    table.insert(groups[key], {button=button, proper_style=button.style.name})
+    groups[key] = groups[key] or {type=proto.type, name=item_name, buttons={}, matches_search=false}
+    table.insert(groups[key].buttons, {button=button, proper_style=button.style.name})
+end
+
+---@param groups ItemHighlightGroups
+---@param active_key string?
+---@param search_term string?
+---@param translations TranslationTables?
+local function search_groups(groups, active_key, search_term, translations)
+    for key, group in pairs(groups) do
+        local matched = false
+        if search_term and translations then
+            local label = translations[group.type][group.name]
+            matched = group.name == search_term
+                or (label ~= nil and helpers.multilingual_to_lower(label):find(search_term, 1, true) ~= nil)
+        end
+
+        if group.matches_search ~= matched then
+            group.matches_search = matched
+            update_outline(group, key == active_key)
+        end
+    end
+end
+
+---@param player LuaPlayer
+---@param context ItemHighlightContext?
+function item_highlights.apply_search(player, context)
+    local player_table = lib.globals.player_table(player)
+    local search_term = player_table.ui_state.main_elements.title_bar.search_term
+
+    for panel in pairs(searchable_contexts) do
+        if not context or panel == context then
+            local state = get_state(player, panel)
+            local groups = state.groups[panel]
+            if groups then search_groups(groups, state.active_key, search_term, player_table.translation_tables) end
+        end
+    end
 end
 
 ---@param player LuaPlayer

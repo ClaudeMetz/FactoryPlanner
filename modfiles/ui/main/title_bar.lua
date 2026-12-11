@@ -8,6 +8,7 @@ local function update_search_term(player, text)
 
     title_bar.search_term = search_term
     lib.gui.run_refresh(player, "factory_list")
+    item_highlights.apply_search(player)
 end
 
 ---@param player LuaPlayer
@@ -38,7 +39,7 @@ local function set_search_open(player, open)
     search_textfield.visible = open
 
     if open then
-        lib.gui.select_all(search_textfield)
+        if search_textfield.enabled then lib.gui.select_all(search_textfield) end
     else
         search_textfield.text = ""
         update_search_term(player, "")
@@ -124,6 +125,7 @@ local function build_title_bar(player)
         tags={mod="fp", on_gui_text_changed="main_searchfield"}}
     search_textfield.style.bottom_margin = -4
     main_elements.title_bar["search_textfield"] = search_textfield
+    lib.gui.set_searchfield_state(player)
 
     local button_search = flow_title_bar.add{type="sprite-button", sprite="utility/search",
         style="fp_button_frame", tooltip={"gui.search-with-focus", "__CONTROL__focus-search__"},
