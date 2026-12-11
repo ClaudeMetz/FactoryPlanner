@@ -166,6 +166,7 @@ function builders.recipe(line_object, parent_flow, metadata, indent)
     local button = parent_flow.add{type="sprite-button", tags = tags, sprite=recipe_proto.sprite, style=style,
         mouse_button_filter={"left-and-right"}, raise_hover_events=true}
     metadata.tooltips[button.index] = tooltip
+    item_highlights.register_button(metadata.player, button, "recipe", recipe_proto.name)
 end
 
 ---@param parent_flow LuaGuiElement

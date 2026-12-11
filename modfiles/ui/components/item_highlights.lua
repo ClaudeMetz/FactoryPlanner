@@ -4,7 +4,7 @@ item_highlights = {}
 local searchable_contexts = {item_boxes=true, production_table=true, districts_box=true}
 
 ---@class ItemHighlightGroup
----@field type ItemType
+---@field type ItemType | "recipe"
 ---@field name string
 ---@field buttons {button: LuaGuiElement, proper_style: string}[]
 ---@field matches_search boolean
@@ -75,12 +75,25 @@ end
 
 ---@param player LuaPlayer
 ---@param button LuaGuiElement
+---@param category ItemType | "recipe"
+---@param name string
+---@return ItemHighlightContext context
+---@return string key
+function item_highlights.register_button(player, button, category, name)
+    local context = button.get_tag("context")  ---@as ItemHighlightContext
+    local key = category .. "/" .. name
+    local groups = get_state(player, context).groups[context]
+    groups[key] = groups[key] or {type=category, name=name, buttons={}, matches_search=false}
+    table.insert(groups[key].buttons, {button=button, proper_style=button.style.name})
+    return context, key
+end
+
+---@param player LuaPlayer
+---@param button LuaGuiElement
 ---@param proto FPItemPrototype | FPFuelPrototype
 ---@param name string?
 function item_highlights.register(player, button, proto, name)
-    local context = button.get_tag("context")  ---@as ItemHighlightContext
-    local item_name = name or proto.name
-    local key = proto.type .. "/" .. item_name
+    local context, key = item_highlights.register_button(player, button, proto.type, name or proto.name)
 
     local always_highlight = context == "compact_dialog" or context == "districts_box"
     if always_highlight or lib.globals.preferences(player).highlight_items then
@@ -88,10 +101,6 @@ function item_highlights.register(player, button, proto, name)
         button.set_tag("on_gui_hover", "hover_item")
         button.set_tag("on_gui_leave", "leave_item")
     end
-
-    local groups = get_state(player, context).groups[context]
-    groups[key] = groups[key] or {type=proto.type, name=item_name, buttons={}, matches_search=false}
-    table.insert(groups[key].buttons, {button=button, proper_style=button.style.name})
 end
 
 ---@param groups ItemHighlightGroups
