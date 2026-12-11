@@ -234,8 +234,12 @@ local function refresh_factory_list(player)
             local tags = {mod="fp", on_gui_click="act_on_factory", factory_id=factory.id,
                 on_gui_hover="set_tooltip", context="factory_list", flags=flags}
             local caption, tooltip = factory:tostring(attach_factory_products, false)
+            local search_term = main_elements.title_bar.search_term
+            local name_lower = helpers.multilingual_to_lower(factory.name)
+            local matches_search = search_term and name_lower:find(search_term, 1, true)
+            local style = matches_search and "fp_button_factory_search_match" or "list_box_item"
             local factory_button = button_flow.add{type="button", tags=tags, caption=caption, toggled=selected,
-                style="list_box_item", mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+                style=style, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
             factory_button.style.padding = {0, 12, 0, 4}
             factory_button.style.width = MAGIC_NUMBERS.list_width - button_width
             tooltips.factory_list[factory_button.index] = tooltip

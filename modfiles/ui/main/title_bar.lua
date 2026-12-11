@@ -1,5 +1,16 @@
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
+---@param text string
+local function update_search_term(player, text)
+    local title_bar = lib.globals.main_elements(player).title_bar
+    local search_term = helpers.multilingual_to_lower(text):match("^%s*(.-)%s*$")
+    if search_term == "" then search_term = nil end
+
+    title_bar.search_term = search_term
+    lib.gui.run_refresh(player, "factory_list")
+end
+
+---@param player LuaPlayer
 local function toggle_paused_state(player, _, _)
     if not game.is_multiplayer() then
         local preferences = lib.globals.preferences(player)
@@ -30,6 +41,7 @@ local function set_search_open(player, open)
         lib.gui.select_all(search_textfield)
     else
         search_textfield.text = ""
+        update_search_term(player, "")
     end
 end
 
@@ -108,7 +120,8 @@ local function build_title_bar(player)
         ignored_by_interaction=true}
     flow_title_bar.add{type="empty-widget", style="fflib_titlebar_drag_handle", ignored_by_interaction=true}
 
-    local search_textfield = flow_title_bar.add{type="textfield", style="search_popup_textfield", visible=false}
+    local search_textfield = flow_title_bar.add{type="textfield", style="search_popup_textfield", visible=false,
+        tags={mod="fp", on_gui_text_changed="main_searchfield"}}
     search_textfield.style.bottom_margin = -4
     main_elements.title_bar["search_textfield"] = search_textfield
 
@@ -205,6 +218,15 @@ listeners.gui = {
                 main_dialog.toggle(player)
             end
         },
+    },
+    on_gui_text_changed = {
+        {
+            name = "main_searchfield",
+            handler = function(player, _, event)
+                ---@cast event EventData.on_gui_text_changed
+                update_search_term(player, event.element.text)
+            end
+        }
     }
 }  ---@as GUIListenerDefinition
 

@@ -2,6 +2,7 @@
 Version: 0.00.00
 Date: 00. 00. 0000
   Features:
+    - Added a mod-wide search field to the main interface (#164)
     - Added Up and Down arrow key navigation in the factory list
     - Added hover highlighting of same items to the district overview (#942)
   Changes:

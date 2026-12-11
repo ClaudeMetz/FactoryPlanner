@@ -270,6 +270,17 @@ local slot_outline = {
     tint = {0.84, 0.84, 0.84}
 }
 
+styles["fp_button_factory_search_match"] = {
+    type = "button_style",
+    parent = "list_box_item",
+    default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=slot_outline},
+    selected_graphical_set = {
+        base = styles.button.selected_graphical_set.base,
+        shadow = styles.button.selected_graphical_set.shadow,
+        glow = slot_outline
+    }
+}
+
 for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
     local name = "fflib_slot_button_" .. color
     local outlined = {type="button_style", parent=name}
