@@ -191,6 +191,9 @@ local function refresh_factory_list(player)
         local passed_held = false
         local filter = {archived = archived}  ---@type ObjectFilter
         local button_width = 20
+        local search_term = main_elements.title_bar.search_term
+        local translations = player_table.translation_tables
+        local matches = search_term and translations and lib.search.matcher(search_term, translations) or nil
 
         for factory in selected_factory.parent:iterator(filter) do
             if factory == held_factory then passed_held = true end
@@ -234,9 +237,8 @@ local function refresh_factory_list(player)
             local tags = {mod="fp", on_gui_click="act_on_factory", factory_id=factory.id,
                 on_gui_hover="set_tooltip", context="factory_list", flags=flags}
             local caption, tooltip = factory:tostring(attach_factory_products, false)
-            local search_term = main_elements.title_bar.search_term
-            local name_lower = helpers.multilingual_to_lower(factory.name)
-            local matches_search = search_term and name_lower:find(search_term, 1, true)
+            local matches_search = search_term and (helpers.multilingual_to_lower(factory.name):find(search_term, 1, true)
+                or (matches and factory.valid and factory:visit_searchable(matches)))
             local style = matches_search and "fp_button_factory_search_match" or "list_box_item"
             local factory_button = button_flow.add{type="button", tags=tags, caption=caption, toggled=selected,
                 style=style, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
@@ -498,8 +500,12 @@ listeners.player = {
     end,
     refresh_gui_element = function(player, event)
         ---@cast event RefreshGUIElementEventData
-        local triggers = {factory_list=true, all=true}
-        if triggers[event.trigger] then refresh_factory_list(player) end
+        if event.trigger == "factory_list" or event.trigger == "all" then
+            refresh_factory_list(player)
+        elseif event.trigger == "production" or event.trigger == "factory" then
+            local title_bar = lib.globals.main_elements(player).title_bar
+            if title_bar and title_bar.search_term then refresh_factory_list(player) end
+        end
     end
 }
 

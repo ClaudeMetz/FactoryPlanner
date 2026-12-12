@@ -52,6 +52,16 @@ function Factory:index()
     self.top_floor:index()
 end
 
+---@param visit SearchVisitor
+---@return boolean
+function Factory:visit_searchable(visit)
+    for item in self:iterator() do
+        local proto = item.proto  ---@as FPItemPrototype
+        if visit(proto.type, proto.name) then return true end
+    end
+    return self.top_floor:visit_searchable(visit)
+end
+
 
 ---@param product FactoryItem
 ---@param relative_object FactoryItem?
