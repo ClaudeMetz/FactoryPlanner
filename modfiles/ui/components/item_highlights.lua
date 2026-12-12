@@ -3,8 +3,10 @@ item_highlights = {}
 ---@type table<ItemHighlightContext, boolean>
 local searchable_contexts = {item_boxes=true, production_table=true, districts_box=true}
 
+---@alias SearchCategory ItemType | "recipe" | "machine" | "module" | "beacon"
+
 ---@class ItemHighlightGroup
----@field type ItemType | "recipe"
+---@field type string
 ---@field name string
 ---@field buttons {button: LuaGuiElement, proper_style: string}[]
 ---@field matches_search boolean
@@ -75,7 +77,7 @@ end
 
 ---@param player LuaPlayer
 ---@param button LuaGuiElement
----@param category ItemType | "recipe"
+---@param category SearchCategory
 ---@param name string
 ---@return ItemHighlightContext context
 ---@return string key
@@ -111,7 +113,8 @@ local function search_groups(groups, active_key, search_term, translations)
     for key, group in pairs(groups) do
         local matched = false
         if search_term and translations then
-            local label = translations[group.type][group.name]
+            local dictionary = translations[group.type]
+            local label = dictionary and dictionary[group.name]
             matched = group.name == search_term
                 or (label ~= nil and helpers.multilingual_to_lower(label):find(search_term, 1, true) ~= nil)
         end
