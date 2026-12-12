@@ -2,6 +2,7 @@
 local _lib = {
     flib = require("util.flib"),
     translator = require("util.dictionary"),
+    search = require("util.search"),
     globals = require("util.globals"),
     context = require("util.context"),
     clipboard = require("util.clipboard"),

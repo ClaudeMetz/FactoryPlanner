@@ -59,6 +59,16 @@ function Floor:index()
     for line in self:iterator() do line:index() end
 end
 
+-- Visit searchable prototypes until the visitor returns true
+---@param visit SearchVisitor
+---@return boolean
+function Floor:visit_searchable(visit)
+    for child in self:iterator() do
+        if child:visit_searchable(visit) then return true end
+    end
+    return false
+end
+
 
 ---@param line LineObject
 ---@param relative_object LineObject?

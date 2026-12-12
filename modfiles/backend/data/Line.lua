@@ -61,6 +61,32 @@ function Line:index()
     if self.beacon then self.beacon:index() end
 end
 
+---@param items SimpleItem[]
+---@param visit SearchVisitor
+---@param recipe Recipe? Resolve configured temperatures for ingredients
+---@return boolean
+local function visit_items(items, visit, recipe)
+    for _, item in ipairs(items) do
+        local proto = item.proto
+        local name = recipe and recipe:get_name_with_temperature(proto) or proto.name
+        if visit(proto.type, name) then return true end
+    end
+    return false
+end
+
+---@param visit SearchVisitor
+---@return boolean
+function Line:visit_searchable(visit)
+    local recipe = self.recipe
+    return visit("recipe", recipe.proto.name)
+        or visit_items(self.products, visit)
+        or visit_items(self.ingredients, visit, recipe)
+        or visit_items(recipe.catalysts.products, visit)
+        or visit_items(recipe.catalysts.ingredients, visit, recipe)
+        or self.machine:visit_searchable(visit)
+        or (self.beacon ~= nil and self.beacon:visit_searchable(visit))
+end
+
 
 -- Returns whether the given machine can be used for this line/recipe
 ---@param machine_proto FPMachinePrototype

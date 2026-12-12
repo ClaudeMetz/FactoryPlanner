@@ -52,6 +52,15 @@ function Machine:index()
     self.module_set:index()
 end
 
+---@param visit SearchVisitor
+---@return boolean
+function Machine:visit_searchable(visit)
+    local fuel = self.fuel
+    return visit("machine", self.proto.name)
+        or (fuel ~= nil and visit(fuel.proto--[[@as FPFuelPrototype]].type, fuel:get_name_with_temperature()))
+        or self.module_set:visit_searchable(visit)
+end
+
 
 ---@return {name: string, quality: string}
 function Machine:elem_value()
