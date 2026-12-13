@@ -917,8 +917,11 @@ function generator.items.generate(context)
         end
     end
 
-    -- Add a default_temperature version for fluids that don't have any
     for name, exists in pairs(fluid_has_temperature) do
+        -- Fuels without a selected temperature need the base fluid even if no recipe consumes it
+        relevant_items.fluid[name] = relevant_items.fluid[name] or {}
+
+        -- Add a default_temperature version for fluids that don't have any
         if not exists then
             local temperature = prototypes.fluid[name].default_temperature
             relevant_items["fluid"][lib.temperature.name_with(name, temperature)] = {

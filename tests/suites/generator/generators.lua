@@ -298,6 +298,9 @@ return {
         local heat_fuel = find("fuels", "test-gen-heat", "fluid-heat-filter-test-gen-heat")
         c.check(heat_fuel and helpers.approx(heat_fuel.heat_capacity, 500),
             "test-gen-heat: expected heat fuel with capacity 500")
+        local heat_item = find("items", "test-gen-heat", "fluid")
+        c.check(heat_item and lib.availability.has_productive_recipe(heat_item, "produce"),
+            "test-gen-heat: expected a producing recipe before selecting a fuel temperature")
         local burn_fuel = find("fuels", "test-gen-fuel", "fluid-fuel-filter-test-gen-fuel")
         c.check(burn_fuel and helpers.approx(burn_fuel.fuel_value, 2e6),
             "test-gen-fuel: expected burnable fuel worth 2MJ")
