@@ -500,17 +500,17 @@ local function handle_item_handcraft(player, tags, event)
     -- Handcrafting can only ever produce normal quality
     if tags.quality ~= "normal" then fly_text(player, {"fp.utility_no_quality_crafting"}); return end
 
-    -- Determine the demand at click-time, since both inventory and queue move around
-    local item_id = {name=tags.item_name, quality="normal"}  ---@type ItemIDAndQualityIDPair
-    local outstanding = tags.required_amount - main_inventory.get_item_count(item_id)
-        - (queued_craft_amounts(player)[tags.item_name] or 0)
-    if outstanding <= 0 then fly_text(player, {"fp.utility_no_demand"}); return end
-
-    -- Mirror the vanilla crafting controls of craft (1), craft-5 and craft-all
-    local amount_to_craft = outstanding  ---@type integer
-    if event.button == defines.mouse_button_type.right then amount_to_craft = math.min(5, outstanding)
-    elseif not event.shift then amount_to_craft = math.min(1, outstanding) end
-    amount_to_craft = math.min(amount_to_craft, 2^31 - 1)  -- amounts can get arbitrarily large
+    local amount_to_craft = 1  ---@type integer
+    if event.button == defines.mouse_button_type.right then
+        amount_to_craft = 5
+    elseif event.shift then
+        -- Only Shift-click is limited to the remaining demand
+        local item_id = {name=tags.item_name, quality="normal"}  ---@type ItemIDAndQualityIDPair
+        local outstanding = tags.required_amount - main_inventory.get_item_count(item_id)
+            - (queued_craft_amounts(player)[tags.item_name] or 0)
+        if outstanding <= 0 then fly_text(player, {"fp.utility_no_demand"}); return end
+        amount_to_craft = math.min(outstanding, 2^31 - 1)  -- amounts can get arbitrarily large
+    end
 
     local item = prototyper.util.find("items", tags.item_name, "item")  ---@as FPItemPrototype
     if not item then fly_text(player, {"fp.utility_no_recipes"}); return end
