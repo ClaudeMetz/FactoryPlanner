@@ -31,7 +31,7 @@ end
 ---@param player LuaPlayer
 local function handle_sort_floor(player)
     local floor = lib.context.get(player, "Floor")  ---@as Floor
-    floor:sort()
+    floor:sort(player)
     solver.update(player)
     lib.gui.run_refresh(player, "all")
 end

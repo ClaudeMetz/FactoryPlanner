@@ -149,11 +149,9 @@ function Floor:count(filter, pivot, direction)
     return self:_count(filter, pivot, direction)
 end
 
-function Floor:sort()
-    local sorted_floor = topological_sort.sort_floor(self)
-
-    -- Sanity check
-    if #sorted_floor ~= self:count() then return end
+---@param player LuaPlayer
+function Floor:sort(player)
+    local sorted_floor = topological_sort.sort_floor(player, self)
 
     -- Pop the line objects from this floor
     local line_objects = {}  ---@type table<ObjectID, LineObject>

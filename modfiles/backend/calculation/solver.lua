@@ -112,7 +112,7 @@ end
 ---@param player LuaPlayer
 ---@param factory Factory
 ---@param line Line
----@param requirement MachineRequirement
+---@param requirement MachineRequirement?
 ---@return LineData
 local function generate_line_data(player, factory, line, requirement)
     local products = {}  ---@type SolverMap
@@ -194,7 +194,6 @@ local function generate_line_data(player, factory, line, requirement)
 
         -- Get emissions
         if pollutant_type then
-
             local fuel_multiplier = fuel_proto and fuel_proto.emissions_multiplier or 1
             local pollution_multiplier = 1 + (line.total_effects.pollution / MAGIC_NUMBERS.effect_precision)
             local total_multiplier = fuel_multiplier * pollution_multiplier * recipe_proto.emissions_multiplier
@@ -358,6 +357,27 @@ local function generate_line_data_from_result(factory_data, floor_id, subfloor_r
         priority_item = subfloor_line.priority_item,
         machine_requirement = subfloor_line.machine_requirement,
     }
+end
+
+--- Use unscaled flows so lines with zero current demand still have dependencies
+---@param player LuaPlayer
+---@param factory Factory
+---@param line_object LineObject
+---@return SolverMap products
+---@return SolverMap ingredients
+function solver.get_line_flows(player, factory, line_object)
+    if line_object.class == "Floor" then
+        local result = line_object.solver_result_cache
+        if result and result.status == "solved" then
+            return result.products, result.ingredients
+        end
+    else  ---@cast line_object Line
+        if line_object:get_blocker() then return {}, {} end
+        local data = generate_line_data(player, factory, line_object)
+        return data.products, data.ingredients
+    end
+
+    return {}, {}
 end
 
 ---@class FloorData

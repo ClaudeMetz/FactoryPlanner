@@ -2,8 +2,8 @@ local _topological_sort = {}
 
 ---@class SortNode
 ---@field id ObjectID
----@field products table<SolverItemKey, true>
----@field ingredients table<SolverItemKey, true>
+---@field products SolverMap
+---@field ingredients SolverMap
 ---@field edges SortEdge[]
 ---@field visited boolean?
 ---@field explored boolean?
@@ -15,47 +15,19 @@ local _topological_sort = {}
 
 --- Returns the reverse topological order of the lines in the given floor.
 --- Treat lines as nodes and items as `product -> ingredient` edges
+---@param player LuaPlayer
 ---@param floor Floor
 ---@return ObjectID[]
-function _topological_sort.sort_floor(floor)
-    -- Collect the products/ingredients on each line
+function _topological_sort.sort_floor(player, floor)
+    local factory = lib.get_ancestor(floor, "Factory")  ---@as Factory
     local nodes = {}  ---@type table<integer, SortNode>
     for line_object in floor:iterator() do
-        local node = {
-            id = line_object.id,
-            products = {},
-            ingredients = {},
-            edges = {}
-        }  ---@type SortNode
-
-        if line_object.class == "Floor" then
-            for _, item in pairs(line_object.products) do
-                local item_key = solver.util.pack_item(item.proto.name, item.proto.type)
-                node.products[item_key] = true
-            end
-            for _, item in pairs(line_object.byproducts) do
-                local item_key = solver.util.pack_item(item.proto.name, item.proto.type)
-                node.products[item_key] = true
-            end
-            for _, item in pairs(line_object.ingredients) do
-                local item_key = solver.util.pack_item(item.proto.name, item.proto.type)
-                node.ingredients[item_key] = true
-            end
-        elseif line_object.class == "Line" then
-            for _, item in pairs(line_object.recipe.products) do
-                local item_key = solver.util.pack_item(item.name, item.type)
-                node.products[item_key] = true
-            end
-            for _, item in pairs(line_object.recipe.ingredients) do
-                local item_name = line_object.recipe:get_name_with_temperature(item)
-                local item_key = solver.util.pack_item(item_name, item.type)
-                node.ingredients[item_key] = true
-            end
-
-            -- TODO: add fuel, power, heat, pollution
+        -- Keep the defining recipe first, even if another line consumes its output
+        local products, ingredients = {}, {}
+        if floor.level == 1 or line_object ~= floor.first then
+            products, ingredients = solver.get_line_flows(player, factory, line_object)
         end
-
-        table.insert(nodes, node)
+        table.insert(nodes, {id=line_object.id, products=products, ingredients=ingredients, edges={}})
     end
 
     -- Generate the graph
