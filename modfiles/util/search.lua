@@ -16,4 +16,16 @@ function _search.matcher(term, translations)
     end
 end
 
+---@param term string?
+---@param translations TranslationTables?
+---@return (fun(factory: Factory): boolean)?
+function _search.factory_matcher(term, translations)
+    if not term then return nil end
+    local matches = translations and _search.matcher(term, translations)
+    return function(factory)
+        if helpers.multilingual_to_lower(factory.name):find(term, 1, true) then return true end
+        return matches ~= nil and factory.valid and factory:visit_searchable(matches)
+    end
+end
+
 return _search

@@ -10,16 +10,21 @@ local function district_tooltip(district)
     return {"fp.district_location", district.name, location.localised_name, location.tooltip}
 end
 
+---@class DistrictRowData
+---@field selected boolean
+---@field held_factory Factory?
+---@field width int32
+---@field active_count integer
+---@field matched boolean
+
 ---@param listbox LuaGuiElement
 ---@param district District
----@param selected boolean
----@param held_factory Factory?
----@param row_width int32
-local function build_district_row(listbox, district, selected, held_factory, row_width)
-    local active_count = district:count({archived=false})
-    local button_width = row_width
+---@param data DistrictRowData
+local function build_district_row(listbox, district, data)
+    local button_width = data.width
+    local held_factory = data.held_factory
     local row = listbox.add{type="flow", direction="horizontal"}
-    row.style.width = row_width
+    row.style.width = data.width
     row.style.horizontal_spacing = 0
 
     if held_factory and not held_factory.archived then
@@ -35,8 +40,9 @@ local function build_district_row(listbox, district, selected, held_factory, row
     ---@class SelectDistrictTags
     ---@field district_id ObjectID
     local tags = {mod="fp", on_gui_click="select_district", district_id=district.id}
-    local button = row.add{type="button", style="fp_button_list",
-        toggled=selected, mouse_button_filter={"left"},
+    local style = data.matched and "fp_button_list_search_match" or "fp_button_list"
+    local button = row.add{type="button", style=style,
+        toggled=data.selected, mouse_button_filter={"left"},
         tooltip=district_tooltip(district), tags=tags}
 
     local flow = button.add{type="flow", direction="horizontal", ignored_by_interaction=true}
@@ -47,22 +53,23 @@ local function build_district_row(listbox, district, selected, held_factory, row
     flow.style.horizontal_spacing = 8
     local label_name = flow.add{type="label", caption=district:tostring(), ignored_by_interaction=true}
     label_name.style.font = "default-listbox"
-    label_name.style.font_color = selected and {0, 0, 0} or {1, 1, 1}
+    label_name.style.font_color = data.selected and {0, 0, 0} or {1, 1, 1}
     label_name.style.horizontally_squashable = true
     flow.add{type="empty-widget", style="fflib_horizontal_pusher", ignored_by_interaction=true}
-    local label_count = flow.add{type="label", caption=active_count,
+    local label_count = flow.add{type="label", caption=data.active_count,
         style="fp_label_district_count", ignored_by_interaction=true}
-    if selected then label_count.style.font_color = {0.35, 0.35, 0.35} end
+    if data.selected then label_count.style.font_color = {0.35, 0.35, 0.35} end
 end
 
 ---@param player LuaPlayer
 local function refresh_district_list(player)
-    local ui_state = lib.globals.ui_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
     if ui_state.main_elements.main_frame == nil then return end
 
     local selected_district = lib.context.get(player, "District")  ---@as District
     local elements = ui_state.main_elements.district_list
-    local realm = lib.globals.player_table(player).realm
+    local realm = player_table.realm
     local district_count = realm:count()
     local single_district = (district_count == 1)
 
@@ -81,8 +88,21 @@ local function refresh_district_list(player)
     local row_width = MAGIC_NUMBERS.list_width - 24  -- frame padding
     if district_count > MAX_DISTRICT_ROWS then row_width = row_width - SCROLLBAR_WIDTH end
     local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
+    local matches = lib.search.factory_matcher(ui_state.main_elements.title_bar.search_term, player_table.translation_tables)
     for district in realm:iterator() do
-        build_district_row(elements.listbox, district, district == selected_district, held_factory, row_width)
+        local active_count, matched = 0, false
+        for factory in district:iterator({archived=false}) do
+            active_count = active_count + 1
+            if matches and not matched then matched = matches(factory) end
+        end
+
+        build_district_row(elements.listbox, district, {
+            selected = district == selected_district,
+            held_factory = held_factory,
+            width = row_width,
+            active_count = active_count,
+            matched = matched
+        })
     end
 end
 
@@ -202,7 +222,12 @@ listeners.player = {
     refresh_gui_element = function(player, event)
         ---@cast event RefreshGUIElementEventData
         local triggers = {district_list=true, factory_list=true, all=true}
-        if triggers[event.trigger] then refresh_district_list(player) end
+        if triggers[event.trigger] then
+            refresh_district_list(player)
+        elseif event.trigger == "production" or event.trigger == "factory" then
+            local title_bar = lib.globals.main_elements(player).title_bar
+            if title_bar and title_bar.search_term then refresh_district_list(player) end
+        end
     end
 }
 
