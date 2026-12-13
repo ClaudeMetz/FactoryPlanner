@@ -749,6 +749,8 @@ function solver.update(player, factory, flush_cache)
         factory.tick_of_solver_update = nil
     end
 
+    factory.search_index = nil
+
     -- Clear solver caches
     if flush_cache then
         factory.top_floor:clear_solver_cache("bottom")
