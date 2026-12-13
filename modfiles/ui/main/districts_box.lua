@@ -61,8 +61,8 @@ local function handle_item_button_click(player, tags, action)
     elseif action == "put_into_combinator" then
         lib.cursor.put_into_combinator(player, simple_item)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto(item.proto))
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -152,6 +152,7 @@ local function build_items_flow(player, parent, district)
             style=style, sprite=item.proto.sprite, quality=quality, tags=tags, raise_hover_events=true,
             mouse_button_filter={"left-and-right"}}
         tooltips.districts_box[button.index] = tooltip
+        item_highlights.register(player, button, item)
     end
 
     local max_count = math.max(#prod_table.children, #ingr_table.children)
@@ -295,6 +296,7 @@ local function refresh_districts_box(player)
 
     local main_elements = player_table.ui_state.main_elements
     if main_elements.main_frame == nil then return end
+    item_highlights.reset(player, "districts_box")
 
     local visible = player_table.ui_state.districts_view
     local main_flow = main_elements.districts_box.main_flow
@@ -315,6 +317,7 @@ local function refresh_districts_box(player)
         if district == held_district then passed_held = true end
         build_district_frame(player, district, location_items, held_district, passed_held)
     end
+    if main_elements.title_bar.search_term then item_highlights.apply_search(player, "districts_box") end
 end
 
 ---@param player LuaPlayer
@@ -442,7 +445,8 @@ listeners.gui = {
                 copy = {shortcut="shift-right"},
                 pipette = {input="pipette", enable=lib.actions.can_pipette},
                 put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia}
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_item_button_click
         }

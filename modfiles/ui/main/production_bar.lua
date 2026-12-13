@@ -21,22 +21,17 @@ end
 ---@param player LuaPlayer
 local function refresh_production_bar(player)
     local ui_state = lib.globals.ui_state(player)
-    local factory = lib.context.get(player, "Factory")  ---@as Factory?
-
     if ui_state.main_elements.main_frame == nil then return end
     local production_bar_elements = ui_state.main_elements.production_bar
 
     local districts_view = ui_state.districts_view
     production_bar_elements.factory_flow.visible = (not districts_view)
     production_bar_elements.district_flow.visible = districts_view
-    local invalid_factory_selected = factory and not factory.valid or false
 
     if not districts_view then
-        production_bar_elements.validity_label.visible = invalid_factory_selected
+        local factory = lib.context.get(player, "Factory")  ---@as Factory?
+        production_bar_elements.validity_label.visible = (factory and not factory.valid) or false
     end
-
-    production_bar_elements.timescale_switch.visible = not invalid_factory_selected
-    ui_state.main_elements.views_flow.visible = not invalid_factory_selected
 end
 
 
@@ -92,7 +87,6 @@ local function build_production_bar(player)
         left_label_caption={"", "/", {"fp.second"}}, right_label_caption={"", "/", {"fp.minute"}},
         tags={mod="fp", on_gui_switch_state_changed="toggle_timescale"}}
     switch_timescale.style.margin = {0, 4}
-    main_elements.production_bar["timescale_switch"] = switch_timescale
 
     local flow_views = subheader.add{type="flow", direction="horizontal"}
     main_elements["views_flow"] = flow_views
@@ -154,7 +148,7 @@ listeners.gui = {
 
                 item_views.rebuild_data(player)
                 item_views.rebuild_interface(player)
-                lib.gui.run_refresh(player, "production")
+                lib.gui.run_refresh(player, "factory")
             end
         }
     }

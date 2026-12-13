@@ -178,43 +178,60 @@ function generator.recipes.generate(context)
 
     -- Add all standard recipes
     local recipe_filter = {{filter="energy", comparison=">", value=0},
-        {filter="energy", comparison="<", value=1e+21, mode="and"}}
+        {filter="energy", comparison="<", value=1e+21, mode="and"},
+        {filter="is-parameter", invert=true, mode="and"}}
     for recipe_name, proto in pairs(prototypes.get_recipe_filtered(recipe_filter)) do
-        if not proto.parameter then  -- not an option on the filter
-            local categories = {}
-            for _, category in pairs(proto.categories) do categories[category] = true end
+        local categories = {}
+        for _, category in pairs(proto.categories) do categories[category] = true end
 
-            ---@diagnostic disable-next-line: missing-fields
-            local recipe = {
-                name = proto.name,
-                localised_name = proto.localised_name,
-                sprite = "recipe/" .. proto.name,
-                categories = categories,
-                combined_category = "",  -- filled in by machine generator
-                energy = proto.energy,
-                emissions_multiplier = proto.emissions_multiplier,
-                allowed_effects = proto.allowed_effects,  -- can be nil
-                allowed_module_categories = proto.allowed_module_categories,  -- can be nil
-                maximum_productivity = math.floor(proto.maximum_productivity
-                    * MAGIC_NUMBERS.effect_precision + 1e-4),
-                productivity_recipe = (productivity_recipes[proto.name]) and proto.name or nil,
-                compatible_locations = {},
-                recycling = recycling_recipes[proto.name],
-                barreling = compacting_recipes[proto.name],
-                can_set_quality = proto.can_set_quality,
-                enabling_technologies = researchable_recipes[recipe_name],  -- can be nil
-                custom = false,
-                enabled_from_the_start = proto.enabled,
-                hidden = proto.hidden,
-                order = proto.order,
-                group = generator.util.generate_group_table(proto.group),
-                subgroup = generator.util.generate_group_table(proto.subgroup)
-            }  ---@type FPRecipePrototype
+        ---@diagnostic disable-next-line: missing-fields
+        local recipe = {
+            name = proto.name,
+            localised_name = proto.localised_name,
+            sprite = "recipe/" .. proto.name,
+            categories = categories,
+            combined_category = "",  -- filled in by machine generator
+            energy = proto.energy,
+            emissions_multiplier = proto.emissions_multiplier,
+            allowed_effects = proto.allowed_effects,  -- can be nil
+            allowed_module_categories = proto.allowed_module_categories,  -- can be nil
+            maximum_productivity = math.floor(proto.maximum_productivity
+                * MAGIC_NUMBERS.effect_precision + 1e-4),
+            productivity_recipe = (productivity_recipes[proto.name]) and proto.name or nil,
+            compatible_locations = {},
+            recycling = recycling_recipes[proto.name],
+            barreling = compacting_recipes[proto.name],
+            can_set_quality = proto.can_set_quality,
+            enabling_technologies = researchable_recipes[recipe_name],  -- can be nil
+            custom = false,
+            enabled_from_the_start = proto.enabled,
+            hidden = proto.hidden,
+            order = proto.order,
+            group = generator.util.generate_group_table(proto.group),
+            subgroup = generator.util.generate_group_table(proto.subgroup)
+        }  ---@type FPRecipePrototype
 
-            context.recipe_surface_conditions[proto.name] = proto.surface_conditions
+        context.recipe_surface_conditions[proto.name] = proto.surface_conditions
 
-            generator.util.format_recipe(recipe, proto.products, proto.main_product, proto.ingredients)
-            insert_prototype(recipes, recipe, nil)
+        generator.util.format_recipe(recipe, proto.products, proto.main_product, proto.ingredients)
+        insert_prototype(recipes, recipe, nil)
+    end
+
+    -- Each tower has its own category, shared by all seeds it accepts.
+    local agricultural_categories = {}
+    for _, seed_name in pairs(plant_seed_map) do agricultural_categories[seed_name] = {} end
+    local tower_filter = {{filter="type", type="agricultural-tower"},
+        {filter="hidden", invert=true, mode="and"}}
+    for _, tower in pairs(prototypes.get_entity_filtered(tower_filter)) do
+        local category = "agricultural-tower-" .. tower.name
+        if tower.accepted_seeds then
+            for _, seed_name in pairs(tower.accepted_seeds) do
+                if agricultural_categories[seed_name] then
+                    agricultural_categories[seed_name][category] = true
+                end
+            end
+        else
+            for _, categories in pairs(agricultural_categories) do categories[category] = true end
         end
     end
 
@@ -223,7 +240,8 @@ function generator.recipes.generate(context)
     local silo_recipes = {}  ---@type table<string, FPRecipePrototype>
     local lab_sets = {}  ---@type {inputs: table<string, boolean>, name: string, order: string}[]
 
-    local entity_filter = {{filter="hidden", invert=true}}
+    -- Hidden plants can still be cultivated through a seed (for example fishing towers).
+    local entity_filter = {{filter="hidden", invert=true}, {filter="type", type="plant"}}
     for _, proto in pairs(prototypes.get_entity_filtered(entity_filter)) do
         -- Note the alphabetically first power generating machine for the electricity recipe below
         if proto.type == "generator" or proto.type == "burner-generator" then
@@ -252,7 +270,8 @@ function generator.recipes.generate(context)
             recipe.factoriopedia_id = {type="entity", name=proto.name}
             recipe.additional_unlock_requirements = {{type="entity", name=proto.name}}
             recipe.localised_name = {"", proto.localised_name, " ", {"fp.mining_recipe"}}
-            recipe.sprite = main_product.type .. "/" .. main_product.name
+            local sprite = "fp_resource_" .. proto.name
+            recipe.sprite = helpers.is_valid_sprite_path(sprite) and sprite or (main_product.type .. "/" .. main_product.name)
             recipe.order = proto.order
             recipe.categories = {[proto.resource_category] = true}
             recipe.allowed_effects = {speed=true, productivity=true, quality=true, consumption=true, pollution=true}
@@ -322,7 +341,7 @@ function generator.recipes.generate(context)
             recipe.additional_unlock_requirements = {{type="item", name=seed_name}}
             recipe.sprite = main_product.type .. "/" .. main_product.name
             recipe.order = proto.order
-            recipe.categories = {["agricultural-tower"] = true}
+            recipe.categories = agricultural_categories[seed_name]
             recipe.energy = proto.growth_ticks--[[@cast -nil]] / 60
             recipe.location_restricted = proto.autoplace_specification ~= nil or false
 
@@ -507,8 +526,8 @@ function generator.recipes.generate(context)
 
     -- Add offshore pump recipes based on fluid tiles
     local pumped_fluids = {}
-    for _, proto in pairs(prototypes.tile) do
-        if proto.fluid and not pumped_fluids[proto.fluid.name] and not proto.hidden then
+    for _, proto in pairs(prototypes.get_tile_filtered{{filter="hidden", invert=true}}) do
+        if proto.fluid and not pumped_fluids[proto.fluid.name] then
             local fluid = proto.fluid  ---@cast fluid -nil
             pumped_fluids[fluid.name] = true
 
@@ -767,11 +786,13 @@ function generator.items.generate(context)
     -- Deposits and lakes match the entities/tiles that recipe generation created recipes for
     for _, proto in pairs(context.resource_deposits) do
         local item_name = "custom-" .. proto.name
+        local sprite = "fp_resource_" .. proto.name
+        if not helpers.is_valid_sprite_path(sprite) then sprite = "entity/" .. proto.name end
         custom_items[item_name] = {
             name = item_name,
             factoriopedia_id = {type="entity", name=proto.name},
             localised_name = {"", proto.localised_name, " ", {"fp.deposit"}},
-            sprite = "entity/" .. proto.name,
+            sprite = sprite,
             hidden = true,
             order = proto.order
         }
@@ -907,8 +928,11 @@ function generator.items.generate(context)
         end
     end
 
-    -- Add a default_temperature version for fluids that don't have any
     for name, exists in pairs(fluid_has_temperature) do
+        -- Fuels without a selected temperature need the base fluid even if no recipe consumes it
+        relevant_items.fluid[name] = relevant_items.fluid[name] or {}
+
+        -- Add a default_temperature version for fluids that don't have any
         if not exists then
             local temperature = prototypes.fluid[name].default_temperature
             relevant_items["fluid"][lib.temperature.name_with(name, temperature)] = {
@@ -991,7 +1015,7 @@ end
 ---@field category string
 ---@field combined_category string
 ---@field elem_type ElemType
----@field prototype_category PrototypeCategory?
+---@field prototype_category PrototypeCategory
 ---@field ingredient_limit integer
 ---@field product_limit integer
 ---@field fluid_channels FluidChannels
@@ -1037,7 +1061,7 @@ end
 ---@field maximum_temperature float?
 
 ---@alias EmissionsMap table<string, double>
----@alias PrototypeCategory ("crafter" | "launcher" | "mining_drill" | "boiler" | "offshore_pump" | "generator" | "lab" | "container")
+---@alias PrototypeCategory ("crafter" | "launcher" | "mining_drill" | "boiler" | "offshore_pump" | "generator" | "lab" | "container" | "agricultural_tower")
 
 ---@param context GeneratorContext
 ---@return NamedPrototypesWithCategory<FPMachinePrototype>
@@ -1077,7 +1101,7 @@ function generator.machines.generate(context)
 
     ---@param category string
     ---@param proto LuaEntityPrototype
-    ---@param prototype_category PrototypeCategory?
+    ---@param prototype_category PrototypeCategory
     ---@return FPMachinePrototype?
     local function generate_category_entry(category, proto, prototype_category)
         -- If no recipe uses this machine's category, it is pointless
@@ -1334,15 +1358,14 @@ function generator.machines.generate(context)
             end
 
         elseif proto.type == "agricultural-tower" then
-            local machine = generate_category_entry(proto.type, proto, nil)
+            local machine = generate_category_entry("agricultural-tower-" .. proto.name, proto, "agricultural_tower")
             if machine then
                 local radius = proto.agricultural_tower_radius  ---@cast radius -nil
                 local crane_energy_usage = proto.crane_energy_usage  ---@cast crane_energy_usage -nil
                 -- One plant per grid square, with the tower occupying the center square
                 machine.speed = ((2 * radius + 1) ^ 2) - 1
-                -- The crane of a fully utilized tower is moving near-constantly, so include its usage
+                -- Include the crane usage of a fully utilized tower
                 machine.energy_usage = machine.energy_usage + crane_energy_usage
-                -- Agri tower silently drops any fluid ingredients/products, so just allow them
                 machine.fluid_channels = {input = 255, output = 255}
                 insert_machine(machine)
             end

@@ -235,17 +235,30 @@ function prototyper.util.validate_prototype_objects(prototypes, category_designa
 end
 
 
--- Build the necessary RawDictionaries for translation
+---@param dictionary string
+---@param prototypes IndexedPrototypes<FPPrototype>
+local function add_translations(dictionary, prototypes)
+    for _, proto in ipairs(prototypes) do
+        lib.translator.add(dictionary, proto.name, proto.localised_name)
+    end
+end
+
 function prototyper.util.build_translation_dictionaries()
-    for _, item_category in ipairs(storage.prototypes.items) do
-        lib.translator.new(item_category.name)
-        for _, proto in pairs(item_category.members) do
-            lib.translator.add(item_category.name, proto.name, proto.localised_name)
-        end
+    local lists = storage.prototypes
+    for _, category in ipairs(lists.items) do
+        lib.translator.new(category.name)
+        add_translations(category.name, category.members)
     end
 
-    lib.translator.new("recipe")
-    for _, proto in pairs(storage.prototypes.recipes) do
-        lib.translator.add("recipe", proto.name, proto.localised_name)
+    for dictionary, prototypes in pairs{recipe=lists.recipes, beacon=lists.beacons} do
+        lib.translator.new(dictionary)
+        add_translations(dictionary, prototypes)
+    end
+
+    for dictionary, categories in pairs{machine=lists.machines, module=lists.modules} do
+        lib.translator.new(dictionary)
+        for _, category in ipairs(categories) do
+            add_translations(dictionary, category.members)
+        end
     end
 end

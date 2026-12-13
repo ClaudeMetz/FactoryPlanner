@@ -156,18 +156,6 @@ styles["fp_button_frame"] = {
     selected_clicked_graphical_set = styles.frame_button.default_graphical_set,
 }
 
--- Text button in the style of icon tool buttons, for use in the title bar
-styles["fp_button_frame_tool"] = {
-    type = "button_style",
-    parent = "frame_button",
-    font = "heading-2",
-    default_font_color = {0.9, 0.9, 0.9},
-    minimal_width = 0,
-    height = 24,
-    right_padding = 8,
-    left_padding = 8
-}
-
 styles["fp_button_push"] = {
     type = "button_style",
     height = 26,
@@ -249,13 +237,51 @@ styles["fp_sprite-button_item_weight"] = {
     clicked_font_color = {1, 1, 1}
 }
 
--- Generate grayscale versions of flib's slot buttons
-for _, color in pairs{"default", "grey", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"} do
-    styles["fflib_slot_button_" .. color .. "_grayscale"] = {
-        type = "button_style",
-        parent = "fflib_slot_button_" .. color,
-        draw_grayscale_picture = true
+local slot_outline = {
+    filename = "__factoryplanner__/graphics/slot-outline.png",
+    position = {0, 0},
+    corner_size = 8,
+    scale = 0.5,
+    tint = {0.84, 0.84, 0.84}
+}
+
+local search_outline = table.deepcopy(slot_outline)
+search_outline.tint = {1, 0.82, 0.45}
+
+styles["fp_button_list"] = {
+    type = "button_style",
+    parent = "list_box_item",
+    height = 28,
+    top_padding = 0,
+    bottom_padding = 0,
+    left_padding = 4,
+    right_padding = 12,
+    horizontally_stretchable = "on",
+    horizontally_squashable = "on"
+}
+
+styles["fp_button_list_search_match"] = {
+    type = "button_style",
+    parent = "fp_button_list",
+    default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=search_outline},
+    selected_graphical_set = {
+        base = styles.button.selected_graphical_set.base,
+        shadow = styles.button.selected_graphical_set.shadow,
+        glow = search_outline
     }
+}
+
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+    local name = "fflib_slot_button_" .. color
+    for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
+        local outlined = {type="button_style", parent=name}
+        for _, state in ipairs{"default", "hovered", "clicked", "disabled"} do
+            local key = state .. "_graphical_set"
+            local graphics = styles[name][key]
+            outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=outline}
+        end
+        styles[name .. suffix] = outlined
+    end
 end
 
 styles["fflib_slot_button_disabled"] = {

@@ -168,9 +168,12 @@ end
 
 ---@param player LuaPlayer
 ---@return DisplayResolution
-function _gui.calculate_scaled_resolution(player)
+function _gui.get_layout_resolution(player)
     local resolution, scale = player.display_resolution, player.display_scale
-    return {width=math.ceil(resolution.width / scale), height=math.ceil(resolution.height / scale)}
+    return {
+        width = math.max(800, math.ceil(resolution.width / scale)),
+        height = math.max(450, math.ceil(resolution.height / scale))
+    }
 end
 
 ---@param textfield LuaGuiElement
@@ -181,6 +184,24 @@ function _gui.setup_numeric_textfield(textfield, decimal, negative)
     textfield.numeric = true
     textfield.allow_decimal = (decimal or false)
     textfield.allow_negative = (negative or false)
+end
+
+---@param player LuaPlayer
+function _gui.set_searchfield_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
+    local ready = player_table.translation_tables ~= nil
+
+    ---@param searchfield LuaGuiElement
+    local function update(searchfield)
+        if not searchfield then return end
+        searchfield.enabled = ready
+        searchfield.tooltip = ready and {"fp.searchfield_tt"} or
+            {"fp.warning_with_icon", {"fp.searchfield_not_ready_tt"}}
+    end
+
+    if ui_state.main_elements.title_bar then update(ui_state.main_elements.title_bar.search_textfield) end
+    if ui_state.modal_data then update(ui_state.modal_data.modal_elements.search_textfield) end
 end
 
 ---@param textfield LuaGuiElement
@@ -224,7 +245,7 @@ end
 function _gui.update_expression_field(textfield, valid)
     textfield.style = (textfield.text ~= "" and not valid) and "invalid_value_textfield" or "textbox"
     -- This is stupid but styles work out that way
-    textfield.style--[[@as LuaStyle]].width = textfield.tags.width  ---@as int32
+    textfield.style--[[@as LuaStyle]].width = textfield.get_tag("width")  ---@as int32
 end
 
 ---@param textfield LuaGuiElement

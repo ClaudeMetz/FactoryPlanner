@@ -35,7 +35,7 @@ local CONTEXT_MENU_WIDTH = 310
 ---@param player LuaPlayer
 ---@return integer
 local function get_dialog_maximal_height(player)
-    return math.floor(lib.gui.calculate_scaled_resolution(player).height * 0.90)
+    return math.floor(lib.gui.get_layout_resolution(player).height * 0.90)
 end
 
 ---@param player LuaPlayer
@@ -69,7 +69,7 @@ local function create_base_dialog(player, dialog_settings, modal_data)
             searchfield.style.size = {150, 26}
             searchfield.style.top_margin = -1
             modal_elements.search_textfield = searchfield
-            modal_dialog.set_searchfield_state(player)
+            lib.gui.set_searchfield_state(player)
 
             flow_title_bar.add{type="sprite-button", tooltip={"fp.search_button_tt"},
                 tags={mod="fp", on_gui_click="focus_modal_searchfield"}, sprite="utility/search",
@@ -296,7 +296,7 @@ function modal_dialog.open_context_menu(player, menu_tags, handler, actions, loc
     local action_counter = 0
     local flags = menu_tags.flags  ---@as GUIActionFlags?
 
-    for _, action in pairs(actions) do
+    for _, action in ipairs(actions) do
         if not lib.actions.is_visible(action, flags) then goto continue end
 
         ---@class ChooseContextActionTags
@@ -360,19 +360,6 @@ function modal_dialog.close_context_menu(player)
     end
 end
 
-
----@param player LuaPlayer
-function modal_dialog.set_searchfield_state(player)
-    local player_table = lib.globals.player_table(player)
-    if not player_table.ui_state.modal_dialog_type then return end
-    local modal_data = player_table.ui_state.modal_data  ---@as ModalData
-    local searchfield = modal_data.modal_elements.search_textfield
-    if not searchfield then return end
-
-    local status = (player_table.translation_tables ~= nil)
-    searchfield.enabled = status  -- disables on nil and false
-    searchfield.tooltip = (status) and {"fp.searchfield_tt"} or {"fp.warning_with_icon", {"fp.searchfield_not_ready_tt"}}
-end
 
 ---@param player LuaPlayer
 function modal_dialog.run_search(player)

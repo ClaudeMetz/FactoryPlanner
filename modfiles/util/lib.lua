@@ -2,6 +2,7 @@
 local _lib = {
     flib = require("util.flib"),
     translator = require("util.dictionary"),
+    search = require("util.search"),
     globals = require("util.globals"),
     context = require("util.context"),
     clipboard = require("util.clipboard"),
@@ -61,6 +62,19 @@ function _lib.get_factoriopedia_proto(proto)
         return prototypes.entity[proto.name]
     end
     return nil
+end
+
+
+---@param player LuaPlayer
+---@param proto FPPrototype | FPPackedPrototype
+---@param action string
+function _lib.open_prototype_gui(player, proto, action)
+    local prototype = _lib.get_factoriopedia_proto(proto)
+    if action == "prototype_explorer" then
+        if prototype then player.open_prototype_explorer_gui(prototype--[[@as LuaPrototypeBase]]) end
+    else
+        player.open_factoriopedia_gui(prototype)
+    end
 end
 
 

@@ -57,6 +57,7 @@ end
 ---@field realm Realm
 ---@field context ContextTable
 ---@field translation_tables TranslationTables?
+---@field search_translations TranslationTables?
 ---@field clipboard ClipboardEntry?
 
 ---@alias TranslationTables table<string, flib.TranslatedDictionary>
@@ -100,6 +101,7 @@ local function refresh_player_table(player)
     lib.context.validate(player)
 
     player_table.translation_tables = nil
+    player_table.search_translations = nil
     player_table.clipboard = nil
 
     player_table.realm:validate(player)
@@ -135,6 +137,7 @@ end
 
 ---@class GlobalTable
 ---@field players table<PlayerIndex, PlayerTable>
+---@field search_translations table<string, TranslationTables>
 ---@field prototypes PrototypeLists
 ---@field integrations IntegrationsTable
 ---@field next_object_ID integer
@@ -167,6 +170,7 @@ local function global_init()
     storage.installed_mods = script.active_mods  ---@as ModToVersion
 
     lib.translator.on_init()  -- Initialize flib's translation module
+    storage.search_translations = {}  -- lowercased versions for search matching
     prototyper.util.build_translation_dictionaries()
 
     for _, player in pairs(game.players) do player_init(player) end
@@ -211,6 +215,7 @@ local function handle_configuration_change()
     storage.installed_mods = script.active_mods  ---@as ModToVersion
 
     lib.translator.on_configuration_changed()
+    storage.search_translations = {}
     prototyper.util.build_translation_dictionaries()
 end
 
@@ -225,6 +230,7 @@ script.on_configuration_changed(handle_configuration_change)
 -- ** COMMANDS **
 commands.add_command("fp-restart-translation", {"command-help.fp_restart_translation"}, function()
     lib.translator.on_init()
+    storage.search_translations = {}
     prototyper.util.build_translation_dictionaries()
 end)
 
@@ -232,18 +238,40 @@ end)
 -- ** EVENTS **
 local listeners = {}
 
+---@param translations TranslationTables
+---@return TranslationTables
+local function lowercase_translations(translations)
+    local result = {}  ---@type TranslationTables
+    for category, dictionary in pairs(translations) do
+        local labels = {}
+        for name, label in pairs(dictionary) do
+            labels[name] = helpers.multilingual_to_lower(label)
+        end
+        result[category] = labels
+    end
+    return result
+end
+
 listeners.player = {
     on_player_dictionaries_ready = (function(player, _)
         local player_table = lib.globals.player_table(player)
-        player_table.translation_tables = lib.translator.get_all(player.index)
+        local translations = lib.translator.get_all(player.index)  ---@as TranslationTables
+        local locale = player.locale
+        local by_locale = storage.search_translations
+        by_locale[locale] = by_locale[locale] or lowercase_translations(translations)
+        player_table.translation_tables = translations
+        player_table.search_translations = by_locale[locale]
 
-        modal_dialog.set_searchfield_state(player)  -- enables searchfields if possible
+        lib.gui.set_searchfield_state(player)
     end),
 
     on_player_joined_game = (function(_, event)
         lib.translator.on_player_joined_game(event)
     end),
-    on_player_locale_changed = (function(_, event)
+    on_player_locale_changed = (function(player, event)
+        local player_table = lib.globals.player_table(player)
+        player_table.translation_tables, player_table.search_translations = nil, nil
+        lib.gui.set_searchfield_state(player)
         lib.translator.on_player_locale_changed(event)
     end),
     on_string_translated = (function(_, event)

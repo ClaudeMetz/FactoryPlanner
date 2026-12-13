@@ -83,7 +83,7 @@ local function select_temperature(player, temperature)
     local table_temperatures = modal_data.modal_elements.temperatures_table
 
     for _, button in pairs(table_temperatures.children) do
-        local matched = (button.tags.temperature == temperature)
+        local matched = (button.get_tag("temperature") == temperature)
         button.toggled = not button.toggled and matched
     end
 end
@@ -180,7 +180,7 @@ local function close_item_dialog(player, action)
         local temperature = nil  -- reset if none is selected
         for _, button in pairs(table_temperatures.children) do
             if button.toggled then
-                temperature = button.tags.temperature
+                temperature = button.get_tag("temperature")  ---@as float
                 break
             end
         end

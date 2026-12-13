@@ -2,6 +2,8 @@ local Object = require("backend.data.Object")
 local Floor = require("backend.data.Floor")
 local FactoryItem = require("backend.data.FactoryItem")
 
+---@alias FactorySearchIndex table<SearchCategory, table<string, boolean>>
+
 ---@class Factory: Object, ObjectMethods
 ---@field class "Factory"
 ---@field parent District
@@ -14,6 +16,7 @@ local FactoryItem = require("backend.data.FactoryItem")
 ---@field productivity_boni table<string, IntegerEffectValue>
 ---@field first FactoryItem?
 ---@field top_floor Floor
+---@field search_index FactorySearchIndex?
 ---@field tick_of_deletion uint?
 ---@field tick_of_solver_update uint?
 ---@field last_valid_modset ModToVersion?
@@ -50,6 +53,40 @@ function Factory:index()
     OBJECT_INDEX[self.id] = self
     for product in self:iterator() do product:index() end
     self.top_floor:index()
+end
+
+---@param factory Factory
+---@return FactorySearchIndex
+local function build_search_index(factory)
+    local index = {}  ---@type FactorySearchIndex
+
+    ---@param category SearchCategory
+    ---@param name string
+    ---@return boolean
+    local function add(category, name)
+        index[category] = index[category] or {}
+        index[category][name] = true
+        return false  -- visit the entire factory
+    end
+
+    for item in factory:iterator() do
+        local proto = item.proto  ---@as FPItemPrototype
+        add(proto.type, proto.name)
+    end
+    factory.top_floor:visit_searchable(add)
+    return index
+end
+
+---@param visit SearchVisitor
+---@return boolean
+function Factory:visit_searchable(visit)
+    self.search_index = self.search_index or build_search_index(self)
+    for category, names in pairs(self.search_index) do
+        for name in pairs(names) do
+            if visit(category, name) then return true end
+        end
+    end
+    return false
 end
 
 
@@ -269,6 +306,8 @@ end
 ---@param player LuaPlayer
 ---@return boolean valid
 function Factory:validate(player)
+    self.search_index = nil
+
     local previous_validity = self.valid
     self.valid = true
 

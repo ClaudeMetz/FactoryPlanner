@@ -46,6 +46,12 @@ function Beacon:index()
     self.module_set:index()
 end
 
+---@param visit SearchVisitor
+---@return boolean
+function Beacon:visit_searchable(visit)
+    return visit("beacon", self.proto.name) or self.module_set:visit_searchable(visit)
+end
+
 
 ---@return {name: string, quality: string}
 function Beacon:elem_value()

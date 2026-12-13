@@ -9,7 +9,7 @@ MAGIC_NUMBERS = {
     -- Shared main interface layout dimensions
     frame_spacing = 12,  -- Spacing between the base frames in the main dialog
     subheader_height = 36,  -- Height of the factory list and production subheaders
-    list_width = 300,  -- Width of the factory list
+    list_width = 270,  -- Width of the factory list
     item_button_size = 40,  -- Size of item box buttons
 
     -- Shared dialog settings

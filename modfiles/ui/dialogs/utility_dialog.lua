@@ -1,9 +1,9 @@
 ---@class UtilityDialogModalData: ModalData
 ---@field recalculate boolean
----@field missing_items MissingItem[]
+---@field required_items ComponentItem[]
 ---@field factory_index ObjectID[]
 
----@alias MissingItem {name: string, quality: string, required_amount: integer, missing_amount: number}
+---@alias ComponentItem {name: string, quality: string, required_amount: integer, missing_amount: number}
 
 -- ** LOCAL UTIL **
 ---@alias UtilityBoxType "components" | "blueprints" | "notes" | "productivity_boni"
@@ -60,7 +60,7 @@ end
 ---@return table<string, integer>
 local function queued_craft_amounts(player)
     local amounts = {}  ---@type table<string, integer>
-    if player.physical_controller_type ~= defines.controllers.character then return {} end
+    if not player.character then return {} end
     for _, entry in pairs(player.crafting_queue or {}) do
         if not entry.prerequisite then  -- prerequisites are transitory, so ignore
             for _, product in pairs(prototypes.recipe[entry.recipe].products) do
@@ -123,6 +123,8 @@ function utility_structures.components(player, modal_data)
     if scope == "Factory" then relevant_object = relevant_object--[[@as Factory]].top_floor end
     local component_data = relevant_object--[[@as Floor]]:get_component_data(skip_done, nil)
 
+    local any_missing_items = false
+
     ---@param type "machine" | "module"
     local function refresh_component_flow(type)
         local component_row = modal_elements["components_" .. type .. "_flow"]
@@ -145,14 +147,13 @@ function utility_structures.components(player, modal_data)
                 local normal_quality = (quality_proto.name == "normal")
                 local amount_queued = (normal_quality) and queued_amounts[proto.name] or 0
 
-                if missing_amount > 0 then
-                    table.insert(modal_data.missing_items, {
-                        name = proto.name,
-                        quality = quality_proto.name,
-                        required_amount = required_amount,
-                        missing_amount = missing_amount
-                    })
-                end
+                table.insert(modal_data.required_items, {
+                    name = proto.name,
+                    quality = quality_proto.name,
+                    required_amount = required_amount,
+                    missing_amount = missing_amount
+                })
+                if missing_amount > 0 then any_missing_items = true end
 
                 -- Queued crafts count towards the demand, since they'll arrive on their own
                 local amount_covered = amount_in_inventory + amount_queued
@@ -188,21 +189,21 @@ function utility_structures.components(player, modal_data)
         end
     end
 
-    modal_data.missing_items = {}  -- a flat structure works because there is no overlap between machines and modules
+    modal_data.required_items = {}  -- a flat structure works because there is no overlap between machines and modules
     refresh_component_flow("machine")
     refresh_component_flow("module")
 
-    local any_missing_items = (next(modal_data.missing_items) ~= nil)
     local no_items_necessary = {"fp.utility_no_items_necessary", {"fp.pl_" .. scope:lower(), 1}}
 
     ---@param name "combinator" | "request"
-    local function configure_button(name)
+    ---@param enabled boolean
+    local function configure_button(name, enabled)
         local button = modal_elements[name .. "_button"]
-        button.enabled = any_missing_items
-        button.tooltip = (any_missing_items) and {"fp.utility_" .. name .. "_tt"} or no_items_necessary
+        button.enabled = enabled
+        button.tooltip = (enabled) and {"fp.utility_" .. name .. "_tt"} or no_items_necessary
     end
-    configure_button("combinator")
-    configure_button("request")
+    configure_button("combinator", next(modal_data.required_items) ~= nil)
+    configure_button("request", any_missing_items)
 end
 
 ---@param player LuaPlayer
@@ -343,9 +344,12 @@ end
 ---@param event EventData.on_gui_click
 local function handle_item_combinator(player, tags, event)
     local modal_data = lib.globals.modal_data(player)  ---@as UtilityDialogModalData
+    local preferences = lib.globals.preferences(player)
+    local factory = lib.context.get(player, "Factory")  ---@as Factory
     local item_filters = {}
 
-    for _, item in pairs(modal_data.missing_items) do
+    for _, item in pairs(modal_data.required_items) do
+        if event.shift and item.missing_amount <= 0 then goto skip_item end
         table.insert(item_filters, {
             type = "item",
             name = item.name,
@@ -353,31 +357,36 @@ local function handle_item_combinator(player, tags, event)
             comparator = "=",
             count = (event.shift) and item.missing_amount or item.required_amount
         })
+        ::skip_item::
     end
+
+    local purpose = event.shift and "Missing components" or "Required components"
+    local combinator_description = lib.cursor.describe_factory_combinator(player, factory, purpose)
 
     local metadata
     if tags.blueprint then
-        local factory = lib.context.get(player, "Factory")  ---@as Factory
-        local timescale = lib.globals.preferences(player).timescale
+        local timescale = preferences.timescale
         local description = {}
 
         ---@param direction string
         ---@param proto FPItemPrototype
         ---@param amount number
         local function describe_item(direction, proto, amount)
-            local unit = (timescale == 1) and "/s" or "/m"
+            local precision = MAGIC_NUMBERS.formatting_precision
+            local formatted_amount
             if proto.special then
-                unit = lib.is_special_power_item(proto.name) and " W" or "/m"
+                local unit = lib.is_special_power_item(proto.name) and "W" or "E/m"
+                formatted_amount = lib.format.SI_string(amount, unit, precision)
             elseif proto.fixed_unit then
-                unit = ""
+                formatted_amount = lib.format.number(amount, precision)
             else
-                amount = amount * timescale
+                local unit = (timescale == 1) and "/s" or "/m"
+                formatted_amount = lib.format.number(amount * timescale, precision) .. unit
             end
             local icon = (proto.type == "entity") and "[img=" .. proto.sprite .. "]"
                 or "[" .. proto.type .. "=" .. (proto.base_name or proto.name) .. "]"
             local temperature = proto.temperature and " (" .. proto.temperature .. "°C)" or ""
-            table.insert(description, direction .. " " .. icon .. temperature .. " "
-                .. lib.format.number(amount, MAGIC_NUMBERS.formatting_precision) .. unit)
+            table.insert(description, direction .. " " .. icon .. temperature .. " " .. formatted_amount)
         end
 
         local icons = {}  ---@type BlueprintSignalIcon[]
@@ -407,7 +416,7 @@ local function handle_item_combinator(player, tags, event)
         end
         metadata = {label=factory.name, icons=icons, description=table.concat(description, "\n")}
     end
-    lib.cursor.set_item_combinator(player, item_filters, metadata)
+    lib.cursor.set_item_combinator(player, item_filters, combinator_description, metadata)
 
     lib.gui.close_dialog(player, "cancel")
     main_dialog.toggle(player)
@@ -426,7 +435,9 @@ local function handle_item_request(player, _, _)
         local new_section = requester_point.add_section()  ---@cast new_section -nil
 
         local modal_data = lib.globals.modal_data(player)  ---@as UtilityDialogModalData
-        for index, item in pairs(modal_data.missing_items) do
+        local index = 1
+        for _, item in pairs(modal_data.required_items) do
+            if item.missing_amount <= 0 then goto skip_item end
             new_section.set_slot(index, {
                 value = {
                     name = item.name,
@@ -435,6 +446,8 @@ local function handle_item_request(player, _, _)
                 },
                 min = item.required_amount
             })
+            index = index + 1
+            ::skip_item::
         end
 
         fly_text(player, {"fp.utility_logistics_request_set"})
@@ -473,6 +486,10 @@ end
 ---@param event EventData.on_gui_click
 local function handle_item_handcraft(player, tags, event)
     local fly_text = lib.cursor.create_flying_text
+
+    -- Only characters can handcraft (no editor)
+    if not player.character then fly_text(player, {"fp.utility_no_character"}); return end
+
     local main_inventory = player.get_main_inventory()
     if not main_inventory then fly_text(player, {"fp.utility_crafting_no_inventory"}); return end
 
@@ -483,17 +500,17 @@ local function handle_item_handcraft(player, tags, event)
     -- Handcrafting can only ever produce normal quality
     if tags.quality ~= "normal" then fly_text(player, {"fp.utility_no_quality_crafting"}); return end
 
-    -- Determine the demand at click-time, since both inventory and queue move around
-    local item_id = {name=tags.item_name, quality="normal"}  ---@type ItemIDAndQualityIDPair
-    local outstanding = tags.required_amount - main_inventory.get_item_count(item_id)
-        - (queued_craft_amounts(player)[tags.item_name] or 0)
-    if outstanding <= 0 then fly_text(player, {"fp.utility_no_demand"}); return end
-
-    -- Mirror the vanilla crafting controls of craft (1), craft-5 and craft-all
-    local amount_to_craft = outstanding  ---@type integer
-    if event.button == defines.mouse_button_type.right then amount_to_craft = math.min(5, outstanding)
-    elseif not event.shift then amount_to_craft = math.min(1, outstanding) end
-    amount_to_craft = math.min(amount_to_craft, 2^31 - 1)  -- amounts can get arbitrarily large
+    local amount_to_craft = 1  ---@type integer
+    if event.button == defines.mouse_button_type.right then
+        amount_to_craft = 5
+    elseif event.shift then
+        -- Only Shift-click is limited to the remaining demand
+        local item_id = {name=tags.item_name, quality="normal"}  ---@type ItemIDAndQualityIDPair
+        local outstanding = tags.required_amount - main_inventory.get_item_count(item_id)
+            - (queued_craft_amounts(player)[tags.item_name] or 0)
+        if outstanding <= 0 then fly_text(player, {"fp.utility_no_demand"}); return end
+        amount_to_craft = math.min(outstanding, 2^31 - 1)  -- amounts can get arbitrarily large
+    end
 
     local item = prototyper.util.find("items", tags.item_name, "item")  ---@as FPItemPrototype
     if not item then fly_text(player, {"fp.utility_no_recipes"}); return end

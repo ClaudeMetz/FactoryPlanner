@@ -1,5 +1,6 @@
 local MAX_DISTRICT_ROWS = 5
 local DISTRICT_ROW_HEIGHT = 28
+local SCROLLBAR_WIDTH = 12
 
 -- ** LOCAL UTIL **
 ---@param district District
@@ -9,15 +10,21 @@ local function district_tooltip(district)
     return {"fp.district_location", district.name, location.localised_name, location.tooltip}
 end
 
+---@class DistrictRowData
+---@field selected boolean
+---@field held_factory Factory?
+---@field width int32
+---@field active_count integer
+---@field matched boolean
+
 ---@param listbox LuaGuiElement
 ---@param district District
----@param selected boolean
----@param held_factory Factory?
-local function build_district_row(listbox, district, selected, held_factory)
-    local active_count = district:count({archived=false})
-    local button_width = MAGIC_NUMBERS.list_width - 24
-    local left_padding, right_padding = 4, 12
+---@param data DistrictRowData
+local function build_district_row(listbox, district, data)
+    local button_width = data.width
+    local held_factory = data.held_factory
     local row = listbox.add{type="flow", direction="horizontal"}
+    row.style.width = data.width
     row.style.horizontal_spacing = 0
 
     if held_factory and not held_factory.archived then
@@ -33,79 +40,70 @@ local function build_district_row(listbox, district, selected, held_factory)
     ---@class SelectDistrictTags
     ---@field district_id ObjectID
     local tags = {mod="fp", on_gui_click="select_district", district_id=district.id}
-    local button = row.add{type="button", style="list_box_item",
-        toggled=selected, mouse_button_filter={"left"},
+    local style = data.matched and "fp_button_list_search_match" or "fp_button_list"
+    local button = row.add{type="button", style=style,
+        toggled=data.selected, mouse_button_filter={"left"},
         tooltip=district_tooltip(district), tags=tags}
-    button.style.width = button_width
-    button.style.height = DISTRICT_ROW_HEIGHT
-    button.style.padding = {0, right_padding, 0, left_padding}
 
     local flow = button.add{type="flow", direction="horizontal", ignored_by_interaction=true}
-    -- Buttons do not resize child flows, so match their available content width
-    flow.style.width = button_width - left_padding - right_padding
+    -- Buttons do not resize child flows, so subtract the horizontal
+    --   padding of fp_button_list
+    flow.style.width = (button_width - 16) --[[@as int32]]
     flow.style.vertical_align = "center"
     flow.style.horizontal_spacing = 8
     local label_name = flow.add{type="label", caption=district:tostring(), ignored_by_interaction=true}
     label_name.style.font = "default-listbox"
-    label_name.style.font_color = selected and {0, 0, 0} or {1, 1, 1}
+    label_name.style.font_color = data.selected and {0, 0, 0} or {1, 1, 1}
     label_name.style.horizontally_squashable = true
     flow.add{type="empty-widget", style="fflib_horizontal_pusher", ignored_by_interaction=true}
-    local label_count = flow.add{type="label", caption=active_count,
+    local label_count = flow.add{type="label", caption=data.active_count,
         style="fp_label_district_count", ignored_by_interaction=true}
-    if selected then label_count.style.font_color = {0.35, 0.35, 0.35} end
+    if data.selected then label_count.style.font_color = {0.35, 0.35, 0.35} end
 end
 
 ---@param player LuaPlayer
 local function refresh_district_list(player)
-    local ui_state = lib.globals.ui_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
     if ui_state.main_elements.main_frame == nil then return end
 
     local selected_district = lib.context.get(player, "District")  ---@as District
-    local frame = ui_state.main_elements.district_list.frame
-    local realm = lib.globals.player_table(player).realm
+    local elements = ui_state.main_elements.district_list
+    local realm = player_table.realm
     local district_count = realm:count()
     local single_district = (district_count == 1)
-    frame.clear()
-    frame.style.top_padding = (single_district) and 6 or 8
-    frame.style.bottom_padding = (single_district) and 6 or 12
 
-    local flow_horizontal = frame.add{type="flow", direction="horizontal"}
-    flow_horizontal.style.height = 24
-    flow_horizontal.style.bottom_margin = (single_district) and 0 or 8
-    flow_horizontal.style.horizontally_stretchable = true
-    flow_horizontal.style.vertical_align = "center"
+    elements.frame.style.top_padding = (single_district) and 6 or 8
+    elements.frame.style.bottom_padding = (single_district) and 6 or 12
+    elements.header.style.bottom_margin = (single_district) and 0 or 8
+    elements.label.caption = (single_district) and selected_district:tostring() or {"fp.pu_district", 2}
+    elements.label.tooltip = (single_district) and district_tooltip(selected_district) or nil
+    elements.overview_button.caption = (single_district) and {"fp.pu_district", 2} or {"fp.district_overview"}
+    elements.overview_button.toggled = ui_state.districts_view
 
-    local label_districts = flow_horizontal.add{type="label",
-        caption=(single_district) and selected_district:tostring() or {"fp.pu_district", 2},
-        tooltip=(single_district) and district_tooltip(selected_district) or nil}
-    label_districts.style.font = "fp_district_heading"
-    label_districts.style.left_padding = 2
-    label_districts.style.maximal_width = 180
-
-    flow_horizontal.add{type="empty-widget", style="fflib_horizontal_pusher"}
-    local button_districts = flow_horizontal.add{type="button",
-        caption=(single_district) and {"fp.pu_district", 2} or {"fp.district_overview"},
-        tooltip={"fp.view_districts"}, tags={mod="fp", on_gui_click="toggle_districts_view"},
-        style="tool_button", auto_toggle=true, toggled=ui_state.districts_view, mouse_button_filter={"left"}}
-    button_districts.style.font = "default-semibold"
-    button_districts.style.padding = {0, 6}
-    button_districts.style.minimal_width = 0
-    button_districts.style.height = 24
-
+    elements.listbox.clear()
+    elements.scroll_pane.visible = not single_district
     if single_district then return end
 
-    local scroll_pane = frame.add{type="scroll-pane", style="list_box_in_shallow_frame_under_subheader_scroll_pane"}
-    scroll_pane.style.maximal_height = MAX_DISTRICT_ROWS * DISTRICT_ROW_HEIGHT
-    scroll_pane.style.horizontally_stretchable = true
-    scroll_pane.style.extra_right_margin_when_activated = (district_count > MAX_DISTRICT_ROWS)
-        and -frame.style.right_padding or 0
-    scroll_pane.horizontal_scroll_policy = "never"
-    local listbox = scroll_pane.add{type="flow", direction="vertical"}
-    listbox.style.vertical_spacing = 0
-
+    local row_width = MAGIC_NUMBERS.list_width - 24  -- frame padding
+    if district_count > MAX_DISTRICT_ROWS then row_width = row_width - SCROLLBAR_WIDTH end
     local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
+    local search_term = ui_state.main_elements.title_bar.search_term
+    local matches = lib.search.factory_matcher(search_term, player_table.search_translations)
     for district in realm:iterator() do
-        build_district_row(listbox, district, district == selected_district, held_factory)
+        local active_count, matched = 0, false
+        for factory in district:iterator({archived=false}) do
+            active_count = active_count + 1
+            if matches and not matched then matched = matches(factory) end
+        end
+
+        build_district_row(elements.listbox, district, {
+            selected = district == selected_district,
+            held_factory = held_factory,
+            width = row_width,
+            active_count = active_count,
+            matched = matched
+        })
     end
 end
 
@@ -116,8 +114,35 @@ local function build_district_list(player)
     local frame = parent_flow.add{type="frame", direction="vertical", style="inside_shallow_frame"}
     frame.style.width = MAGIC_NUMBERS.list_width
     frame.style.padding = {8, 12, 12, 12}
-    main_elements.district_list = {frame=frame}
 
+    local header = frame.add{type="flow", direction="horizontal"}
+    header.style.height = 24
+    header.style.horizontally_stretchable = true
+    header.style.vertical_align = "center"
+
+    local label = header.add{type="label"}
+    label.style.font = "fp_district_heading"
+    label.style.left_padding = 2
+    label.style.maximal_width = 180
+
+    header.add{type="empty-widget", style="fflib_horizontal_pusher"}
+    local overview_button = header.add{type="button", tooltip={"fp.view_districts"},
+        tags={mod="fp", on_gui_click="toggle_districts_view"}, style="tool_button",
+        auto_toggle=true, mouse_button_filter={"left"}}
+    overview_button.style.font = "default-semibold"
+    overview_button.style.padding = {0, 6}
+    overview_button.style.minimal_width = 0
+    overview_button.style.height = 24
+
+    local scroll_pane = frame.add{type="scroll-pane", style="list_box_in_shallow_frame_under_subheader_scroll_pane"}
+    scroll_pane.style.maximal_height = MAX_DISTRICT_ROWS * DISTRICT_ROW_HEIGHT
+    scroll_pane.style.horizontally_stretchable = true
+    scroll_pane.horizontal_scroll_policy = "never"
+    local listbox = scroll_pane.add{type="flow", direction="vertical"}
+    listbox.style.vertical_spacing = 0
+
+    main_elements.district_list = {frame=frame, header=header, label=label, overview_button=overview_button,
+        scroll_pane=scroll_pane, listbox=listbox}
     refresh_district_list(player)
 end
 
@@ -198,7 +223,12 @@ listeners.player = {
     refresh_gui_element = function(player, event)
         ---@cast event RefreshGUIElementEventData
         local triggers = {district_list=true, factory_list=true, all=true}
-        if triggers[event.trigger] then refresh_district_list(player) end
+        if triggers[event.trigger] then
+            refresh_district_list(player)
+        elseif event.trigger == "production" or event.trigger == "factory" then
+            local title_bar = lib.globals.main_elements(player).title_bar
+            if title_bar and title_bar.search_term then refresh_district_list(player) end
+        end
     end
 }
 

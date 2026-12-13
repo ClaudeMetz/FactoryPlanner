@@ -1,5 +1,17 @@
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
+---@param text string
+local function update_search_term(player, text)
+    local title_bar = lib.globals.main_elements(player).title_bar
+    local search_term = helpers.multilingual_to_lower(text):match("^%s*(.-)%s*$")
+    if search_term == "" then search_term = nil end
+
+    title_bar.search_term = search_term
+    lib.gui.run_refresh(player, "factory_list")
+    item_highlights.apply_search(player)
+end
+
+---@param player LuaPlayer
 local function toggle_paused_state(player, _, _)
     if not game.is_multiplayer() then
         local preferences = lib.globals.preferences(player)
@@ -19,12 +31,39 @@ local function navigate(player, direction)
 end
 
 ---@param player LuaPlayer
+---@param open boolean
+local function set_search_open(player, open)
+    local title_bar = lib.globals.ui_state(player).main_elements.title_bar
+    title_bar.search_button.toggled = open
+    local search_textfield = title_bar.search_textfield
+    search_textfield.visible = open
+
+    if open then
+        if search_textfield.enabled then lib.gui.select_all(search_textfield) end
+    else
+        search_textfield.text = ""
+        update_search_term(player, "")
+    end
+end
+
+---@param player LuaPlayer
 local function refresh_title_bar(player)
-    local ui_state = lib.globals.ui_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
     if ui_state.main_elements.main_frame == nil then return end
 
     local factory = lib.context.get(player, "Factory")   ---@as Factory?
     local title_bar_elements = ui_state.main_elements.title_bar
+
+    local search_textfield = title_bar_elements.search_textfield
+    local object_id = player_table.context.object_id
+    local navigated = (title_bar_elements.object_id ~= object_id
+        or title_bar_elements.districts_view ~= ui_state.districts_view)
+    if navigated and search_textfield.visible and search_textfield.text == "" then
+        set_search_open(player, false)
+    end
+    title_bar_elements.object_id = object_id
+    title_bar_elements.districts_view = ui_state.districts_view
 
     title_bar_elements.compact_button.enabled = factory ~= nil and factory.valid
     title_bar_elements.pause_button.enabled = (not game.is_multiplayer())
@@ -55,6 +94,7 @@ local function build_title_bar(player)
     local flow_title_bar = parent_flow.add{type="flow", direction="horizontal", style="frame_header_flow",
         tags={mod="fp", on_gui_click="re-center_main_dialog"}}
     flow_title_bar.drag_target = main_elements.main_frame
+    flow_title_bar.style.vertical_align = "center"
 
     local button_compact = flow_title_bar.add{type="sprite-button", style="fp_button_frame",
         tags={mod="fp", on_gui_click="switch_to_compact_view"}, tooltip={"fp.switch_to_compact_view"},
@@ -81,8 +121,16 @@ local function build_title_bar(player)
         ignored_by_interaction=true}
     flow_title_bar.add{type="empty-widget", style="fflib_titlebar_drag_handle", ignored_by_interaction=true}
 
-    flow_title_bar.add{type="button", caption={"fp.preferences"}, style="fp_button_frame_tool",
-        tags={mod="fp", on_gui_click="title_bar_open_preferences"}, mouse_button_filter={"left"}}
+    local search_textfield = flow_title_bar.add{type="textfield", style="search_popup_textfield", visible=false,
+        tags={mod="fp", on_gui_text_changed="main_searchfield"}}
+    search_textfield.style.bottom_margin = -4
+    main_elements.title_bar["search_textfield"] = search_textfield
+    lib.gui.set_searchfield_state(player)
+
+    local button_search = flow_title_bar.add{type="sprite-button", sprite="utility/search",
+        style="fp_button_frame", tooltip={"gui.search-with-focus", "__CONTROL__focus-search__"},
+        mouse_button_filter={"left"}, tags={mod="fp", on_gui_click="toggle_main_search"}}
+    main_elements.title_bar["search_button"] = button_search
 
     local navigation_flow = flow_title_bar.add{type="flow", direction="horizontal"}
     navigation_flow.style.horizontal_spacing = 0
@@ -95,6 +143,9 @@ local function build_title_bar(player)
         tags={mod="fp", on_gui_click="navigate_forward"}, tooltip={"fp.navigate_forward"},
         style="fp_button_frame", mouse_button_filter={"left"}}
     main_elements.title_bar["forward_button"] = button_forward
+
+    flow_title_bar.add{type="sprite-button", sprite="fp_preferences", tooltip={"fp.open_preferences"}, style="fp_button_frame",
+        tags={mod="fp", on_gui_click="title_bar_open_preferences"}, mouse_button_filter={"left"}}
 
     local button_close = flow_title_bar.add{type="sprite-button", tags={mod="fp", on_gui_click="exit_main_dialog"},
         sprite="utility/close", tooltip={"fp.close_interface"}, style="fp_button_frame",
@@ -157,11 +208,27 @@ listeners.gui = {
             end
         },
         {
+            name = "toggle_main_search",
+            handler = function(player, _, event)
+                ---@cast event EventData.on_gui_click
+                set_search_open(player, not event.element.toggled)
+            end
+        },
+        {
             name = "exit_main_dialog",
             handler = function(player, _, _)
                 main_dialog.toggle(player)
             end
         },
+    },
+    on_gui_text_changed = {
+        {
+            name = "main_searchfield",
+            handler = function(player, _, event)
+                ---@cast event EventData.on_gui_text_changed
+                update_search_term(player, event.element.text)
+            end
+        }
     }
 }  ---@as GUIListenerDefinition
 
@@ -174,6 +241,9 @@ listeners.player = {
     end,
     fp_navigate_forward = function(player, _)
         if main_dialog.is_in_focus(player) then navigate(player, "forward") end
+    end,
+    fp_focus_searchfield = function(player, _)
+        if main_dialog.is_in_focus(player) then set_search_open(player, true) end
     end,
 
     build_gui_element = function(player, event)
