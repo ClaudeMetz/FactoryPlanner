@@ -124,22 +124,6 @@ styles["fp_sprite-button_inset"] = {
     disabled_graphical_set = styles.rounded_button.disabled_graphical_set
 }
 
-local function tint_inset_background(graphics, brightness)
-    local tinted = table.deepcopy(graphics)
-    tinted.base.tint = {brightness, brightness, brightness}
-    return tinted
-end
-
-styles["fp_sprite-button_inset_add"] = {
-    type = "button_style",
-    parent = "fp_sprite-button_inset",
-    default_graphical_set = tint_inset_background(styles.textbox.default_background, 0.35),
-    hovered_graphical_set = tint_inset_background(styles.textbox.default_background, 0.50),
-    clicked_graphical_set = tint_inset_background(styles.textbox.active_background, 0.40),
-    disabled_graphical_set = tint_inset_background(styles.textbox.disabled_background, 0.30),
-    invert_colors_of_picture_when_disabled = true
-}
-
 styles["fp_sprite-button_group_tab"] = {
     type = "button_style",
     parent = "filter_group_button_tab_slightly_larger",

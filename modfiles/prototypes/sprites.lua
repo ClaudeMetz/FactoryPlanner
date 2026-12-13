@@ -51,18 +51,11 @@ add_sprite("export", nil, 64, 1)
 
 
 -- Base game sprites
-data:extend{
-    {
-        type = "sprite", name = "fp_panel",
-        filename = "__core__/graphics/icons/mip/expand-panel-black.png",
-        size = 64, flags = {"gui-icon"}
-    },
-    {
-        type = "sprite", name = "fp_add_inset",
-        filename = "__core__/graphics/add-icon-white.png",
-        size = 32, flags = {"icon"}, tint = {0.75, 0.75, 0.75}
-    }
-}
+data:extend{{
+    type = "sprite", name = "fp_panel",
+    filename = "__core__/graphics/icons/mip/expand-panel-black.png",
+    size = 64, flags = {"gui-icon"}
+}}
 
 -- Technology effects draw their productivity badge over the base icon
 local utility_sprites = data.raw["utility-sprites"].default
