@@ -2,25 +2,22 @@
 
 lib = require("__factoryplanner__.util.lib")
 
--- run.sh bakes the active world file into this mod copy as world.lua, and the
--- case filter as filter.lua; an empty filter matches every case
-local world = require("world")
-local filter = require("filter")
+local configuration = require("configuration")
 
--- Runs data stage setup code for each test case that has any; only failures
--- are worth reporting here, success just means the checks get to run
+-- The first run tells the launcher which configurations to run next, without a discovery launch
+for _, entry in ipairs(configuration.configurations) do log("FPTEST_CONFIGURATION " .. entry.name) end
+
+-- Configuration setup is independent of the runtime case filter
 local lines = {}
-for name, case in pairs(world.cases) do
-    if case.setup and name:find(filter) then
-        local ok, error = pcall(case.setup)
-        if not ok then
-            table.insert(lines, "  ✗ setup " .. name .. ": " .. error)
-        end
+for index, setup in ipairs(configuration.setup) do
+    local ok, error = xpcall(setup, debug.traceback)
+    if not ok then
+        table.insert(lines, "  ✗ setup " .. index .. configuration.suffix .. ": "
+            .. tostring(error):gsub("\n", "\n    "))
     end
 end
 
 if #lines > 0 then
-    -- run.sh lifts everything between these markers out of the game log for display
     log("FPTEST_REPORT\n" .. table.concat(lines, "\n") .. "\nFPTEST_REPORT_END")
-    log("setup_failed")
+    error("Prototype setup failed")
 end

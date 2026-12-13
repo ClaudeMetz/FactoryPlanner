@@ -20,7 +20,7 @@ script.register_metatable("District", District)
 ---@return District
 local function init(name)
     local object = Object.init({
-        name = name or "Nauvis",
+        name = name or "Home Base",
         location_proto = defaults.get_fallback("locations").proto,
         item_set = DistrictItemSet.init(),
         first = nil,
@@ -44,6 +44,7 @@ end
 ---@param direction NeighbourDirection?
 function District:insert(factory, relative_object, direction)
     factory.parent = self
+    factory.top_floor:reset_location()
     self:_insert(factory, relative_object, direction)
     self.needs_refresh = true
 end
@@ -71,8 +72,7 @@ end
 ---@param direction NeighbourDirection
 ---@param spots integer?
 function District:shift(factory, direction, spots)
-    local filter = { archived = factory.archived }  ---@type ObjectFilter
-    self:_shift(factory, direction, spots, filter)
+    self:_shift(factory, direction, spots, {archived=factory.archived})
 end
 
 
@@ -103,6 +103,7 @@ end
 
 ---@return LocalisedString caption
 function District:tostring()
+    if not MULTIPLE_PLANETS then return self.name end
     return "[img=" .. self.location_proto.sprite .. "] " .. self.name
 end
 
@@ -114,8 +115,7 @@ function District:refresh()
     self.item_set:clear()
 
     for factory in self:iterator({archived=false, valid=true}) do
-        self.item_set:add_items(factory:as_list(), "production")
-        self.item_set:add_items(factory.top_floor.byproducts, "production")
+        self.item_set:add_items(factory.top_floor.products, "production")
         self.item_set:add_items(factory.top_floor.ingredients, "consumption")
     end
 
@@ -132,6 +132,19 @@ function District:schedule_solver_updates(starting_tick, player)
     for factory in self:iterator({valid=true}) do
         factory:schedule_solver_update(running_tick, player)
         running_tick = running_tick + MAGIC_NUMBERS.factory_solver_update_delay
+    end
+    return running_tick
+end
+
+
+---@param player LuaPlayer
+---@param starting_tick MapTick?
+---@return MapTick? running_tick
+function District:refresh_lines(player, starting_tick)
+    local running_tick = starting_tick
+    -- Unfiltered, since archived and invalid factories need to migrate along as well
+    for factory in self:iterator() do
+        running_tick = factory:refresh_lines(player, running_tick)
     end
     return running_tick
 end

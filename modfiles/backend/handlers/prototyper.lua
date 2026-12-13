@@ -100,17 +100,29 @@ end
 
 
 function prototyper.build()
+    local context = {
+        resource_deposits = {},
+        first_generator = nil,
+        rocket_parts = {},
+        pumped_tiles = {},
+        tile_can_have_plant = {},
+        research_sets = {},
+        research_groups = nil,
+        recipe_surface_conditions = {},
+        machine_surface_conditions = {},
+    }  ---@type GeneratorContext
+
     integrator.collect("recycling_recipes")
     integrator.collect("compacting_recipes")
 
     for data_type, _ in pairs(prototyper.data_types) do
-        storage.prototypes[data_type] = generator[data_type].generate()  ---@as AnyIndexedPrototypes
+        storage.prototypes[data_type] = generator[data_type].generate(context)  ---@as AnyIndexedPrototypes
     end
 
     -- Second pass to do some things that can't be done in the first pass due to the strict sequencing
     for data_type, _ in pairs(prototyper.data_types) do
-        local second_pass = generator[data_type].second_pass  ---@as fun(prototypes: NamedPrototypes<FPPrototype>)?
-        if second_pass ~= nil then second_pass(storage.prototypes[data_type]--[[@as NamedPrototypes<FPPrototype>]]) end
+        local second_pass = generator[data_type].second_pass  ---@as fun(prototypes: NamedPrototypes<FPPrototype>, context: GeneratorContext)?
+        if second_pass ~= nil then second_pass(storage.prototypes[data_type]--[[@as NamedPrototypes<FPPrototype>]], context) end
     end
 
     -- Finish up generation by converting lists to use ids as keys, and sort if desired
@@ -223,17 +235,30 @@ function prototyper.util.validate_prototype_objects(prototypes, category_designa
 end
 
 
--- Build the necessary RawDictionaries for translation
+---@param dictionary string
+---@param prototypes IndexedPrototypes<FPPrototype>
+local function add_translations(dictionary, prototypes)
+    for _, proto in ipairs(prototypes) do
+        lib.translator.add(dictionary, proto.name, proto.localised_name)
+    end
+end
+
 function prototyper.util.build_translation_dictionaries()
-    for _, item_category in ipairs(storage.prototypes.items) do
-        lib.translator.new(item_category.name)
-        for _, proto in pairs(item_category.members) do
-            lib.translator.add(item_category.name, proto.name, proto.localised_name)
-        end
+    local lists = storage.prototypes
+    for _, category in ipairs(lists.items) do
+        lib.translator.new(category.name)
+        add_translations(category.name, category.members)
     end
 
-    lib.translator.new("recipe")
-    for _, proto in pairs(storage.prototypes.recipes) do
-        lib.translator.add("recipe", proto.name, proto.localised_name)
+    for dictionary, prototypes in pairs{recipe=lists.recipes, beacon=lists.beacons} do
+        lib.translator.new(dictionary)
+        add_translations(dictionary, prototypes)
+    end
+
+    for dictionary, categories in pairs{machine=lists.machines, module=lists.modules} do
+        lib.translator.new(dictionary)
+        for _, category in ipairs(categories) do
+            add_translations(dictionary, category.members)
+        end
     end
 end

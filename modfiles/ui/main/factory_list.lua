@@ -1,5 +1,7 @@
 local Factory = require("backend.data.Factory")
 
+local DELETION_DELAY = 15 * 60 * 60  -- Ticks to deletion after factory trashing
+
 -- Delete factory for good and refresh interface if necessary
 ---@param metadata DeleteFactoryForGoodMetadata
 local function delete_factory_for_good(metadata)
@@ -13,7 +15,6 @@ local function delete_factory_for_good(metadata)
     end
     factory.parent:remove(factory)
 
-    if not main_dialog.is_in_focus(player) then return end
     -- Refresh all if the archive is currently open
     if selected_factory and selected_factory.archived == true then
         lib.gui.run_refresh(player, "all")
@@ -30,6 +31,7 @@ local function toggle_archive(player, _, _)
     local district = (factory) and factory.parent or lib.context.get(player, "District")
     local filter = {archived=not archive_open}
     local new_factory = district:find(filter)
+    if not archive_open and not new_factory then return end  -- safeguard
 
     main_dialog.toggle_districts_view(player, true)
     lib.context.set(player, new_factory or district, true)
@@ -74,19 +76,20 @@ local function add_factory(player, _, event)
 end
 
 ---@param player LuaPlayer
----@param event EventData.on_gui_click
-local function duplicate_factory(player, _, event)
+---@param factory Factory
+local function duplicate_factory(player, factory)
     -- Move out of empty floors to avoid orphaned subfloors in the clone
-    local current_floor = lib.context.get(player, "Floor")  ---@as Floor
-    if current_floor:count() == 1 then lib.context.ascend_floors(player, "up") end
+    if lib.context.get(player, "Factory") == factory then
+        local current_floor = lib.context.get(player, "Floor")  ---@as Floor
+        if current_floor:count() == 1 then lib.context.ascend_floors(player, "up") end
+    end
 
-    local factory = lib.context.get(player, "Factory")  ---@as Factory
     local clone = factory:clone(player)
     clone.archived = false  -- always clone as unarchived
-    local pivot = (event.shift and not factory.archived) and factory or nil
+    local pivot = (not factory.archived) and factory or nil
     factory.parent:insert(clone, pivot, "next")
 
-    solver.update(player, clone)
+    solver.update(player, clone, true)
     main_dialog.toggle_districts_view(player, true)
     lib.context.set(player, clone)
     lib.gui.run_refresh(player, "all")
@@ -101,9 +104,41 @@ local function place_factory(player, tags, _)
     local relative_factory = OBJECT_INDEX[tags.factory_id]  ---@as Factory
 
     relative_factory.parent:move(held_factory, relative_factory, tags.direction)
+    ui_state.held_object_id = nil  -- consume the held object
 
-    ui_state.held_object_id = nil
     lib.gui.run_refresh(player, "factory_list")
+end
+
+---@param player LuaPlayer
+---@param event PlayerEventData
+local function move_factory(player, event)
+    if not main_dialog.is_in_focus(player) then return end
+
+    local ui_state = lib.globals.ui_state(player)
+    local list_elements = ui_state.main_elements.factory_list
+    local move_up = (event.input_name == "fp_move_up")
+
+    if ui_state.held_object_id then  -- shift factory position
+        local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
+        if not held_factory then return end
+        local direction = (move_up) and "previous" or "next"
+        held_factory.parent:shift(held_factory, direction, 1)
+        lib.gui.run_refresh(player, "factory_list")
+    else  -- change selected factory
+        local selected_row = list_elements.selected_row
+        if not selected_row then return end
+
+        local listbox = list_elements.factory_listbox
+        local offset = (move_up) and -1 or 1
+        local adjacent_row = listbox.children[selected_row.get_index_in_parent() + offset]
+        if not adjacent_row then return end
+
+        local adjacent_id = adjacent_row.get_tag("factory_id")  ---@as ObjectID
+        local adjacent_factory = OBJECT_INDEX[adjacent_id]  ---@as Factory
+        lib.context.set(player, adjacent_factory)
+        lib.gui.run_refresh(player, "all")
+        listbox.parent.scroll_to_element(list_elements.selected_row)
+    end
 end
 
 ---@param player LuaPlayer
@@ -122,6 +157,9 @@ local function handle_factory_click(player, tags, action)
         lib.gui.run_refresh(player, "all")
 
         lib.gui.open_dialog(player, {dialog="factory", modal_data={factory_id=selected_factory.id}})
+
+    elseif action == "duplicate" then
+        duplicate_factory(player, selected_factory)
 
     elseif action == "delete" then
         lib.context.set(player, selected_factory)
@@ -145,71 +183,63 @@ local function refresh_factory_list(player)
     local factory_list_elements = main_elements.factory_list
     local listbox = factory_list_elements.factory_listbox
     listbox.clear()
+    factory_list_elements.selected_row = nil
 
     if selected_factory ~= nil then  -- only need to run this if any factory exists
-        local search_term = helpers.multilingual_to_lower(main_elements.factory_list["search_textfield"].text)
         local attach_factory_products = player_table.preferences.attach_factory_products
-        local held_factory = OBJECT_INDEX[player_table.ui_state.held_object_id]  ---@as Factory?
-        if held_factory and held_factory.class ~= "Factory" then held_factory = nil end
+        local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
+        local passed_held = false
+        local search_term = main_elements.title_bar.search_term
+        local matches = lib.search.factory_matcher(search_term, player_table.search_translations)
+
         local filter = {archived = archived}  ---@type ObjectFilter
-        local button_width = 20
-
-        ---@param flow LuaGuiElement
-        ---@param direction "previous" | "next"
-        ---@param factory Factory
-        local function create_place_button(flow, direction, factory)
-            local sprite = (direction == "next") and "fp_arrow_down" or "fp_arrow_up"
-
-            ---@class PlaceFactoryTags
-            ---@field direction "previous" | "next"
-            ---@field factory_id ObjectID
-            local tags = {mod="fp", on_gui_click="place_factory", direction=direction, factory_id=factory.id}
-            local place_button = flow.add{type="sprite-button", tags=tags, tooltip={"fp.factory_place_" .. direction},
-                sprite=sprite, mouse_button_filter={"left"}, style="fp_sprite-button_move"}
-            place_button.style.size = {button_width, 12}
-            place_button.style.padding = -2
-        end
-
         for factory in selected_factory.parent:iterator(filter) do
+            if factory == held_factory then passed_held = true end
             local selected = (selected_factory.id == factory.id)
-            local matched = (string.find(helpers.multilingual_to_lower(factory.name), search_term, 1, true) ~= nil)
 
-            if matched or selected then  -- always show selected factory
-                local caption, info_tooltip = factory:tostring(attach_factory_products, false)
-                local tooltip = {"", info_tooltip, "\n", MODIFIER_ACTIONS["act_on_factory"].tooltip}
+            local button_flow = listbox.add{type="flow", direction="horizontal", tags={factory_id=factory.id}}
+            button_flow.style.width = MAGIC_NUMBERS.list_width
+            button_flow.style.horizontal_spacing = 0
+            if selected then factory_list_elements.selected_row = button_flow end
 
-                local button_flow = listbox.add{type="flow", direction="horizontal"}
-                button_flow.style.horizontal_spacing = 0
+            local placeable = (held_factory ~= nil and held_factory ~= factory)
+            local move_button  ---@type LuaGuiElement
 
-                if held_factory == nil or held_factory.id == factory.id then
-                    ---@class PickUpFactoryTags
-                    ---@field factory_id ObjectID
-                    local tags = {mod="fp", on_gui_click="pick_up_factory", factory_id=factory.id}
-                    local toggled = (held_factory and held_factory.id == factory.id)
-                    local pick_up_button = button_flow.add{type="sprite-button", tags=tags,
-                        tooltip={"fp.factory_pick_up"}, toggled=toggled, sprite="fp_pick_up",
-                        mouse_button_filter={"left"}, style="fp_sprite-button_move"}
-                    pick_up_button.style.size = {button_width, 28}
-                    pick_up_button.style.padding = 0
-                else
-                    local place_flow = button_flow.add{type="flow", direction="vertical"}
-                    place_flow.style.vertical_spacing = 0
-                    place_flow.style.padding = {2, 0}
-                    create_place_button(place_flow, "previous", factory)
-                    create_place_button(place_flow, "next", factory)
-                end
-
-                ---@class ActOnFactoryTags
+            if placeable then
+                -- Buttons above the held factory place it above their row, ones below place below
+                ---@class PlaceFactoryTags
+                ---@field direction "previous" | "next"
                 ---@field factory_id ObjectID
-                ---@field context "factory_list"
-                local tags = {mod="fp", on_gui_click="act_on_factory", factory_id=factory.id,
-                    on_gui_hover="set_tooltip", context="factory_list"}
-                local factory_button = button_flow.add{type="button", tags=tags, caption=caption, toggled=selected,
-                    style="list_box_item", mouse_button_filter={"left-and-right"}, raise_hover_events=true}
-                factory_button.style.padding = {0, 12, 0, 4}
-                factory_button.style.width = MAGIC_NUMBERS.list_width - button_width
-                tooltips.factory_list[factory_button.index] = tooltip
+                local tags = {mod="fp", on_gui_click="place_factory",
+                    direction=(passed_held) and "next" or "previous", factory_id=factory.id}
+                move_button = button_flow.add{type="sprite-button", tags=tags,
+                    tooltip={"fp.place_object_" .. ((passed_held) and "below" or "above"), {"fp.pl_factory", 1}},
+                    sprite=(passed_held) and "fp_arrow_down" or "fp_arrow_up",
+                    mouse_button_filter={"left"}, style="fp_sprite-button_move"}
+                move_button.style.padding = 2
+            else
+                ---@class PickUpFactoryTags
+                ---@field factory_id ObjectID
+                local tags = {mod="fp", on_gui_click="pick_up_factory", factory_id=factory.id}
+                move_button = button_flow.add{type="sprite-button", tags=tags,
+                    tooltip={"fp.pick_up_object", {"fp.pl_factory", 1}}, toggled=(held_factory == factory),
+                    sprite="fp_pick_up", mouse_button_filter={"left"}, style="fp_sprite-button_move"}
+                move_button.style.padding = 0
             end
+
+            move_button.style.size = {20, 28}
+
+            local flags = {valid=factory.valid, archived=factory.archived}
+            ---@class ActOnFactoryTags
+            ---@field factory_id ObjectID
+            ---@field context "factory_list"
+            local tags = {mod="fp", on_gui_click="act_on_factory", factory_id=factory.id,
+                on_gui_hover="set_tooltip", context="factory_list", flags=flags}
+            local caption, tooltip = factory:tostring(attach_factory_products, false)
+            local style = matches and matches(factory) and "fp_button_list_search_match" or "fp_button_list"
+            local factory_button = button_flow.add{type="button", tags=tags, caption=caption, toggled=selected,
+                style=style, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+            tooltips.factory_list[factory_button.index] = tooltip
         end
     end
 
@@ -246,10 +276,9 @@ local function refresh_factory_list(player)
         and {"fp.action_add_factory_by_product"} or {"fp.action_add_factory_by_name"}
 
     factory_list_elements.edit_button.enabled = (factory_exists)
-    factory_list_elements.duplicate_button.enabled = (selected_factory ~= nil and selected_factory.valid)
 
     factory_list_elements.delete_button.enabled = (factory_exists)
-    local delay_in_minutes = math.floor(MAGIC_NUMBERS.factory_deletion_delay / 3600)
+    local delay_in_minutes = math.floor(DELETION_DELAY / 3600)
     factory_list_elements.delete_button.tooltip = (archived)
         and {"fp.action_delete_factory"} or {"fp.action_trash_factory", delay_in_minutes}
 end
@@ -261,11 +290,11 @@ local function build_factory_list(player)
 
     local parent_flow = main_elements.flows.left_vertical
     local frame_vertical = parent_flow.add{type="frame", direction="vertical", style="inside_deep_frame"}
-    local row_count = lib.globals.preferences(player).factory_list_rows
-    frame_vertical.style.height = (row_count * MAGIC_NUMBERS.list_element_height) +
-        MAGIC_NUMBERS.subheader_height + MAGIC_NUMBERS.search_footer_height
+    frame_vertical.style.vertically_stretchable = true
 
     local subheader = frame_vertical.add{type="frame", direction="horizontal", style="subheader_frame"}
+    subheader.style.bottom_padding = 3
+    subheader.style.horizontally_stretchable = true
 
     local button_toggle_archive = subheader.add{type="sprite-button", tags={mod="fp", on_gui_click="toggle_archive"},
         sprite="fp_archive", mouse_button_filter={"left"}}
@@ -299,35 +328,19 @@ local function build_factory_list(player)
         mouse_button_filter={"left"}}
     main_elements.factory_list["edit_button"] = button_edit
 
-    local button_duplicate = subheader.add{type="sprite-button", tags={mod="fp", on_gui_click="duplicate_factory"},
-        sprite="utility/clone", tooltip={"fp.action_duplicate_factory"}, style="tool_button",
-        mouse_button_filter={"left"}}
-    main_elements.factory_list["duplicate_button"] = button_duplicate
-
     local button_delete = subheader.add{type="sprite-button", tags={mod="fp", on_gui_click="delete_factory"},
         sprite="utility/trash", style="tool_button_red", mouse_button_filter={"left"}}
     main_elements.factory_list["delete_button"] = button_delete
 
     -- This is not really a list-box, but it imitates one and allows additional features
     local listbox_factories = frame_vertical.add{type="scroll-pane", style="list_box_under_subheader_scroll_pane"}
+    listbox_factories.style.top_margin = -4  -- overlap the toolbar's bottom border with the list's inset edge
     listbox_factories.style.vertically_stretchable = true
     listbox_factories.style.horizontally_stretchable = true
     listbox_factories.horizontal_scroll_policy = "never"
     local flow_factories = listbox_factories.add{type="flow", direction="vertical"}
     flow_factories.style.vertical_spacing = 0
     main_elements.factory_list["factory_listbox"] = flow_factories
-
-    local flow_search = frame_vertical.add{type="flow", direction="horizontal"}
-    flow_search.style.height = MAGIC_NUMBERS.search_footer_height
-    flow_search.style.padding = {0, 4, 0, 12}
-    flow_search.style.vertical_align = "center"
-
-    flow_search.add{type="label", caption={"fp.search"}}
-    flow_search.add{type="empty-widget", style="fflib_horizontal_pusher"}
-    local textfield_search = flow_search.add{type="textfield", style="search_popup_textfield",
-        tags={mod="fp", on_gui_text_changed="factory_searchfield"}}
-    textfield_search.style.width = 230
-    main_elements.factory_list["search_textfield"] = textfield_search
 
     refresh_factory_list(player)
 end
@@ -357,6 +370,7 @@ function factory_list.add_factory(player, name, item_proto)
     local district = lib.context.get(player, "District")  ---@as District
     district:insert(factory)
     lib.context.set(player, factory)
+    main_dialog.toggle_districts_view(player, true)
 
     return factory
 end
@@ -375,7 +389,7 @@ function factory_list.delete_factory(player)
         lib.context.set(player, adjacent_factory or district)
         lib.gui.run_refresh(player, "all")
     else
-        local desired_tick_of_deletion = game.tick + MAGIC_NUMBERS.factory_deletion_delay
+        local desired_tick_of_deletion = game.tick + DELETION_DELAY
 
         ---@class DeleteFactoryForGoodMetadata
         ---@field player_index PlayerIndex
@@ -392,6 +406,18 @@ end
 
 -- ** EVENTS **
 local listeners = {}  ---@type ListenerDefinitions
+
+---@param flags GUIActionFlags
+---@return boolean
+---@return LocalisedString? warning
+local function can_duplicate_factory(flags)
+    if not flags.valid then
+        return false, {"fp.factory_invalid_duplicate"}
+    elseif flags.archived then
+        return false, {"fp.factory_archived_duplicate"}
+    end
+    return true
+end
 
 listeners.gui = {
     on_gui_click = {
@@ -425,10 +451,6 @@ listeners.gui = {
             end
         },
         {
-            name = "duplicate_factory",
-            handler = duplicate_factory
-        },
-        {
             name = "delete_factory",
             timeout = 10,
             handler = factory_list.delete_factory
@@ -451,22 +473,20 @@ listeners.gui = {
         {
             name = "act_on_factory",
             actions_table = {
-                select = {shortcut="left", limitations={}},
+                select = {shortcut="left", core=true},
                 edit = {shortcut="control-left"},
-                delete = {shortcut="control-right"}
+                duplicate = {shortcut="shift-left", enable=can_duplicate_factory},
+                delete = {input="delete"}
             },
             handler = handle_factory_click
-        }
-    },
-    on_gui_text_changed = {
-        {
-            name = "factory_searchfield",
-            handler = refresh_factory_list
         }
     }
 }  ---@as GUIListenerDefinition
 
 listeners.player = {
+    fp_move_up = move_factory,
+    fp_move_down = move_factory,
+
     build_gui_element = function(player, event)
         ---@cast event BuildGUIElementEventData
         if event.trigger == "main_dialog" then
@@ -475,8 +495,12 @@ listeners.player = {
     end,
     refresh_gui_element = function(player, event)
         ---@cast event RefreshGUIElementEventData
-        local triggers = {factory_list=true, all=true}
-        if triggers[event.trigger] then refresh_factory_list(player) end
+        if event.trigger == "factory_list" or event.trigger == "all" then
+            refresh_factory_list(player)
+        elseif event.trigger == "production" or event.trigger == "factory" then
+            local title_bar = lib.globals.main_elements(player).title_bar
+            if title_bar and title_bar.search_term then refresh_factory_list(player) end
+        end
     end
 }
 

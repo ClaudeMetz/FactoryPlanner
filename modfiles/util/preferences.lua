@@ -2,9 +2,8 @@ if helpers.stage ~= "runtime" then return {} end
 
 local _preferences = {}
 
-_preferences.products_per_row_options = {5, 6, 7, 8, 9, 10}
-_preferences.factory_list_rows_options = {20, 22, 24, 26, 28, 30, 32}
-_preferences.compact_width_percentages = {8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36}
+_preferences.main_dimension_percentages = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100}
+_preferences.compact_width_percentages = {10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40}
 
 _preferences.belt_stack_options = {}
 for i = 1, prototypes.utility_constants.max_belt_stack_size do
@@ -19,22 +18,22 @@ end
 ---@field pause_on_interface boolean
 ---@field utility_scopes { components: "Factory" | "Floor" }
 ---@field recipe_filters { disabled: boolean, hidden: boolean }
+---@field show_unresearched_items boolean
 ---@field compact_ingredients boolean
 ---@field fold_out_subfloors boolean
----@field products_per_row integer
----@field factory_list_rows integer
+---@field highlight_items boolean
+---@field main_width_percentage integer
+---@field main_height_percentage integer
 ---@field compact_width_percentage integer
 ---@field show_gui_button boolean
 ---@field attach_factory_products boolean
 ---@field skip_factory_naming boolean
----@field show_floor_items boolean
----@field ingredient_satisfaction boolean
 ---@field calculate_emissions boolean
 ---@field ignore_barreling_recipes boolean
 ---@field ignore_recycling_recipes boolean
 ---@field default_solver SolverName
+---@field per_floor_solver boolean
 ---@field done_column boolean
----@field percentage_column boolean
 ---@field line_comment_column boolean
 ---@field item_views ItemViewPreferences
 ---@field belts_or_lanes BeltsOrLanes
@@ -72,26 +71,25 @@ function _preferences.reload(player_table)
     reload("pause_on_interface", false)
     reload("utility_scopes", {components = "Factory"})
     reload("recipe_filters", {disabled = false, hidden = false})
+    reload("show_unresearched_items", true)
     reload("compact_ingredients", false)
     reload("fold_out_subfloors", false)
+    reload("highlight_items", false)
 
-    -- Main dimensions are maxed, to be shrinkwrapped down
-    reload("products_per_row", 10)
-    reload("factory_list_rows", 32)
-    reload("compact_width_percentage", 26)
+    reload("main_width_percentage", 80)
+    reload("main_height_percentage", 90)
+    reload("compact_width_percentage", 24)
 
     reload("show_gui_button", true)
     reload("skip_factory_naming", true)
     reload("attach_factory_products", false)
-    reload("show_floor_items", true)
-    reload("ingredient_satisfaction", false)
     reload("calculate_emissions", false)
     reload("ignore_barreling_recipes", false)
     reload("ignore_recycling_recipes", false)
     reload("default_solver", "sequential")
+    reload("per_floor_solver", false)
 
-    reload("done_column", true)
-    reload("percentage_column", false)
+    reload("done_column", false)
     reload("line_comment_column", false)
 
     reload("item_views", item_views.default_preferences())
@@ -111,7 +109,7 @@ end
 
 -- Version, incremented each time the format of exported preferences changes in any way
 -- The mod prevents importing non-matching preferences versions to avoid needing migrations
-_preferences.current_version = 3
+_preferences.current_version = 6
 
 ---@class PreferencesExportTable
 ---@field version integer
@@ -119,20 +117,19 @@ _preferences.current_version = 3
 ---@field pause_on_interface boolean
 ---@field compact_ingredients boolean
 ---@field fold_out_subfloors boolean
----@field products_per_row integer
----@field factory_list_rows integer
+---@field highlight_items boolean
+---@field main_width_percentage integer
+---@field main_height_percentage integer
 ---@field compact_width_percentage integer
 ---@field show_gui_button boolean
 ---@field attach_factory_products boolean
 ---@field skip_factory_naming boolean
----@field show_floor_items boolean
----@field ingredient_satisfaction boolean
 ---@field calculate_emissions boolean
 ---@field ignore_barreling_recipes boolean
 ---@field ignore_recycling_recipes boolean
 ---@field default_solver SolverName
+---@field per_floor_solver boolean
 ---@field done_column boolean
----@field percentage_column boolean
 ---@field line_comment_column boolean
 ---@field belts_or_lanes BeltsOrLanes
 ---@field belt_stack integer
@@ -149,26 +146,25 @@ function _preferences.export(player)
         pause_on_interface = prefs.pause_on_interface,
         compact_ingredients = prefs.compact_ingredients,
         fold_out_subfloors = prefs.fold_out_subfloors,
-        products_per_row = prefs.products_per_row,
-        factory_list_rows = prefs.factory_list_rows,
+        highlight_items = prefs.highlight_items,
+        main_width_percentage = prefs.main_width_percentage,
+        main_height_percentage = prefs.main_height_percentage,
         compact_width_percentage = prefs.compact_width_percentage,
         show_gui_button = prefs.show_gui_button,
         attach_factory_products = prefs.attach_factory_products,
         skip_factory_naming = prefs.skip_factory_naming,
-        show_floor_items = prefs.show_floor_items,
-        ingredient_satisfaction = prefs.ingredient_satisfaction,
         calculate_emissions = prefs.calculate_emissions,
         ignore_barreling_recipes = prefs.ignore_barreling_recipes,
         ignore_recycling_recipes = prefs.ignore_recycling_recipes,
         default_solver = prefs.default_solver,
+        per_floor_solver = prefs.per_floor_solver,
         done_column = prefs.done_column,
-        percentage_column = prefs.percentage_column,
         line_comment_column = prefs.line_comment_column,
         belts_or_lanes = prefs.belts_or_lanes,
         belt_stack = prefs.belt_stack
     }
 
-    return lib.pack_export_string(export_table)
+    return lib.porter.pack_export_string(export_table)
 end
 
 ---@param value any
@@ -196,7 +192,7 @@ function _preferences.import(player, export_string)
     local export_table = nil
 
     if not pcall(function()
-        export_table = lib.unpack_export_string(export_string)
+        export_table = lib.porter.unpack_export_string(export_string)
         assert(type(export_table) == "table")
     end) then return "decoding_failure" end
     ---@cast export_table PreferencesExportTable
@@ -205,27 +201,26 @@ function _preferences.import(player, export_string)
 
     if not pcall(function()
         local et = export_table
-        if et.timescale ~= 1 and et.timescale ~= 60 then error() end
-        if type(et.pause_on_interface) ~= "boolean" then error() end
-        if type(et.compact_ingredients) ~= "boolean" then error() end
-        if type(et.fold_out_subfloors) ~= "boolean" then error() end
-        if not verify_range(et.products_per_row, _preferences.products_per_row_options) then error() end
-        if not verify_range(et.factory_list_rows, _preferences.factory_list_rows_options) then error() end
-        if not verify_range(et.compact_width_percentage, _preferences.compact_width_percentages) then error() end
-        if type(et.show_gui_button) ~= "boolean" then error() end
-        if type(et.attach_factory_products) ~= "boolean" then error() end
-        if type(et.skip_factory_naming) ~= "boolean" then error() end
-        if not verify_option(et.default_solver, solver.choices) then error() end
-        if type(et.show_floor_items) ~= "boolean" then error() end
-        if type(et.ingredient_satisfaction) ~= "boolean" then error() end
-        if type(et.calculate_emissions) ~= "boolean" then error() end
-        if type(et.ignore_barreling_recipes) ~= "boolean" then error() end
-        if type(et.ignore_recycling_recipes) ~= "boolean" then error() end
-        if type(et.done_column) ~= "boolean" then error() end
-        if type(et.percentage_column) ~= "boolean" then error() end
-        if type(et.line_comment_column) ~= "boolean" then error() end
-        if et.belts_or_lanes ~= "belts" and et.belts_or_lanes ~= "lanes" then error() end
-        if not verify_range(et.belt_stack, _preferences.belt_stack_options) then error() end
+        assert(verify_option(et.timescale, {1, 60}))
+        assert(type(et.pause_on_interface) == "boolean")
+        assert(type(et.compact_ingredients) == "boolean")
+        assert(type(et.fold_out_subfloors) == "boolean")
+        assert(type(et.highlight_items) == "boolean")
+        assert(verify_range(et.main_width_percentage, _preferences.main_dimension_percentages))
+        assert(verify_range(et.main_height_percentage, _preferences.main_dimension_percentages))
+        assert(verify_range(et.compact_width_percentage, _preferences.compact_width_percentages))
+        assert(type(et.show_gui_button) == "boolean")
+        assert(type(et.attach_factory_products) == "boolean")
+        assert(type(et.skip_factory_naming) == "boolean")
+        assert(verify_option(et.default_solver, solver.choices))
+        assert(type(et.per_floor_solver) == "boolean")
+        assert(type(et.calculate_emissions) == "boolean")
+        assert(type(et.ignore_barreling_recipes) == "boolean")
+        assert(type(et.ignore_recycling_recipes) == "boolean")
+        assert(type(et.done_column) == "boolean")
+        assert(type(et.line_comment_column) == "boolean")
+        assert(verify_option(et.belts_or_lanes, {"belts", "lanes"}))
+        assert(verify_range(et.belt_stack, _preferences.belt_stack_options))
     end) then return "unpacking_failure" end
 
     -- All good, overwrite preferences
@@ -243,8 +238,7 @@ end
 
 ---@param player LuaPlayer
 ---@param change_type PreferencesChangeType
----@param shrinkwrap boolean?
-function _preferences.refresh_after_change(player, change_type, shrinkwrap)
+function _preferences.refresh_after_change(player, change_type)
     local rebuild_views_data, rebuild_views_interface = false, false
     local run_solver, run_solver_all = false, false
     local toggle_mod_gui = false
@@ -287,12 +281,10 @@ function _preferences.refresh_after_change(player, change_type, shrinkwrap)
         local realm = lib.globals.player_table(player).realm
         realm:schedule_solver_updates(game.tick, player)
     end
-    if run_solver then solver.update(player) end
+    if run_solver then solver.update(player, nil, true) end
     if toggle_mod_gui then lib.gui.toggle_mod_gui(player) end
     if refresh_scope then lib.gui.run_refresh(player, refresh_scope) end
-    if shrinkwrap then  -- this rebuilds the main interface implicitly
-        GLOBAL_HANDLERS["shrinkwrap_interface"]{player_index=player.index}
-    elseif rebuild_main then main_dialog.rebuild(player, true) end
+    if rebuild_main then main_dialog.rebuild(player, true) end
     if rebuild_compact then compact_dialog.rebuild(player, false) end
 end
 

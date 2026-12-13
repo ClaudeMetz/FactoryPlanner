@@ -1,7 +1,6 @@
 local Floor = require("backend.data.Floor")
 local Line = require("backend.data.Line")
-local matrix_engine = require("backend.calculation.matrix_engine")
-local TLProduct = require("backend.data.TLProduct")
+local FactoryItem = require("backend.data.FactoryItem")
 
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
@@ -13,105 +12,6 @@ local function refresh_paste_button(player)
     local line_copied = lib.clipboard.check_classes(player, {Floor=true, Line=true})
     main_elements.production_box.paste_button.visible = (factory ~= nil and line_copied) or false
 end
-
----@param player LuaPlayer
-local function refresh_solver_frame(player)
-    local factory = lib.context.get(player, "Factory")  ---@as Factory
-    local main_elements = lib.globals.main_elements(player)
-    local solver_flow = main_elements.solver_flow  ---@as LuaGuiElement
-    solver_flow.clear()
-
-    local factory_data = solver.generate_factory_data(player, factory)
-    local matrix_metadata = matrix_engine.get_matrix_solver_metadata(factory_data)
-    if matrix_metadata.num_rows == 0 then return end  -- skip if there are no active lines
-    local linear_dependence_data = matrix_engine.get_linear_dependence_data(factory_data, matrix_metadata)
-    local num_needed_free_items = matrix_metadata.num_rows - matrix_metadata.num_cols + #matrix_metadata.free_items
-
-    ---@param flow LuaGuiElement
-    ---@param status "unrestricted" | "constrained"
-    ---@param color "default" | "green"
-    ---@param items FPItemPrototype[]
-    local function build_unrestricted_item_button_flow(flow, status, color, items)
-        for _, proto in pairs(items) do
-            ---@class SwitchMatrixItemTags
-            ---@field status "unrestricted" | "constrained"
-            ---@field type string
-            ---@field name string
-            flow.add{type="sprite-button", sprite=proto.sprite, tooltip={"fp.turn_" .. status, proto.localised_name},
-                tags={mod="fp", on_gui_click="switch_matrix_item", status=status, type=proto.type, name=proto.name},
-                style="fflib_slot_button_" .. color .. "_small", mouse_button_filter={"left"}}
-        end
-    end
-
-    ---@param item_count integer
-    local function fix_bottom_padding_for_buttons(item_count)
-        -- This is some total bullshit because extra_bottom_padding_when_activated doesn't work
-        local total_width = 180 + (4 * 12) + (item_count * 40)
-        local main_dialog_dimensions = lib.globals.ui_state(player).main_dialog_dimensions
-        local box_width = main_dialog_dimensions--[[@cast -nil]].width - MAGIC_NUMBERS.list_width
-        solver_flow.style.bottom_padding = (total_width > box_width) and 16 or 4
-    end
-
-    if next(linear_dependence_data.linearly_dependent_free_items) then
-        main_elements.solver_frame.visible = true
-
-        local num_needed_restricted_items = #linear_dependence_data.linearly_dependent_free_items
-        local num_items_to_remove = num_needed_restricted_items - num_needed_free_items
-
-        local caption = {"fp.error_message", {"fp.info_label", {"fp.remove_unrestricted_items"}}}
-        local tooltip = {"fp.remove_unrestricted_items_tt", num_items_to_remove,
-                {"fp.pl_item", num_items_to_remove}}
-        solver_flow.add{type="label", caption=caption, tooltip=tooltip, style="bold_label"}
-
-        local flow_unrestricted = solver_flow.add{type="flow", direction="horizontal"}
-        build_unrestricted_item_button_flow(flow_unrestricted, "unrestricted", "default", linear_dependence_data.linearly_dependent_free_items)
-
-        fix_bottom_padding_for_buttons(#matrix_metadata.free_items)
-
-    elseif next(linear_dependence_data.linearly_dependent_recipes) then
-        main_elements.solver_frame.visible = true
-
-        local caption = {"fp.error_message", {"fp.info_label", {"fp.linearly_dependent_recipes"}}}
-        solver_flow.add{type="label", caption=caption, tooltip={"fp.linearly_dependent_recipes_tt"}, style="bold_label"}
-        local flow_recipes = solver_flow.add{type="flow", direction="horizontal"}
-
-        for _, recipe_proto in pairs(linear_dependence_data.linearly_dependent_recipes) do
-            local sprite = flow_recipes.add{type="sprite", sprite=recipe_proto.sprite,
-                tooltip=recipe_proto.localised_name, resize_to_sprite=true}
-            sprite.style.size = 36
-            sprite.style.stretch_image_to_widget_size = true
-        end
-
-    elseif num_needed_free_items ~= 0 then
-        main_elements.solver_frame.visible = true
-
-        local needs_choice = (#linear_dependence_data.allowed_free_items > 0)
-        local item_count = 0
-
-        if needs_choice then
-            local caption = {"fp.error_message", {"fp.info_label", {"fp.choose_unrestricted_items"}}}
-            local tooltip = {"fp.choose_unrestricted_items_tt", num_needed_free_items,
-                {"fp.pl_item", num_needed_free_items}}
-            solver_flow.add{type="label", caption=caption, tooltip=tooltip, style="bold_label"}
-        else
-            solver_flow.add{type="label", caption={"fp.info_label", {"fp.unrestricted_items_balanced"}},
-                tooltip={"fp.unrestricted_items_balanced_tt"}, style="bold_label"}
-        end
-
-        local flow_unrestricted = solver_flow.add{type="flow", direction="horizontal"}
-        build_unrestricted_item_button_flow(flow_unrestricted, "unrestricted", "green", matrix_metadata.free_items)
-        item_count = item_count + #matrix_metadata.free_items
-
-        if needs_choice then
-            local flow_constrained = solver_flow.add{type="flow", direction="horizontal"}
-            build_unrestricted_item_button_flow(flow_constrained, "constrained", "default", linear_dependence_data.allowed_free_items)
-            item_count = item_count + #linear_dependence_data.allowed_free_items
-        end
-
-        fix_bottom_padding_for_buttons(item_count)
-    end
-end
-
 
 ---@param player LuaPlayer
 ---@param destination "up" | "top"
@@ -139,12 +39,14 @@ end
 ---@param player LuaPlayer
 local function handle_convert_subfloor(player)
     local floor = lib.context.get(player, "Floor")  ---@as Floor
-    local first_product = floor.products[1]  ---@as SimpleItem always one at least
+    -- Preserve full net outputs, independently of their use in the parent floor
+    local products = #floor.products > 0 and floor.products or floor.first--[[@cast -nil]].products
+    local first_product = products[1]  ---@as SimpleItem always one at least
     local factory = factory_list.add_factory(player, nil, first_product.proto)
 
-    for _, floor_product in pairs(floor.products) do
-        local product = TLProduct.init(floor_product.proto)
-        product.required_amount = floor_product.amount
+    for _, floor_product in pairs(products) do  ---@cast floor_product SimpleItem
+        local product = FactoryItem.init(floor_product.proto, "product")
+        product.definition = {type="amount", amount=floor_product.amount}
         factory:insert(product)
     end
 
@@ -163,27 +65,28 @@ end
 
 ---@param player LuaPlayer
 ---@param tags ChangeSolverTags
-local function handle_solver_change(player, tags, _)
+---@param event EventData.on_gui_click
+local function handle_solver_change(player, tags, event)
     local factory = lib.context.get(player, "Factory")  ---@as Factory
-    if factory.solver == tags.solver then return end
+    local floor = lib.context.get(player, "Floor")  ---@as Floor
 
-    factory.solver = tags.solver
-    factory.matrix_free_items = {}  -- reset could be avoided
-    factory.linearly_dependant = false
-    factory.simplex_basis = nil
+    local recursive = event.shift or not lib.globals.preferences(player).per_floor_solver
+    local target_floor = recursive and factory.top_floor or floor
+    if not target_floor:set_solver(tags.solver, recursive) then return end
 
     main_dialog.toggle_districts_view(player, true)
-    solver.update(player)
+    solver.update(player, factory, recursive)
     lib.gui.run_refresh(player, "production")
 end
 
 ---@param player LuaPlayer
 local function repair_factory(player, _, _)
     -- This function can only run is a factory is selected and invalid
-    lib.context.get(player, "Factory")--[[@as Factory]]:repair(player)
+    local factory = lib.context.get(player, "Factory")  ---@as Factory
+    factory:repair(player)
 
     main_dialog.toggle_districts_view(player, true)
-    solver.update(player)
+    solver.update(player, factory, true)
     lib.gui.run_refresh(player, "all")  -- needs the full refresh to reset factory list buttons
 end
 
@@ -193,28 +96,6 @@ local function paste_line(player, _, _)
     local dummy_line = Line.init()
     lib.clipboard.dummy_paste(player, dummy_line, floor)
 end
-
----@param player LuaPlayer
----@param tags SwitchMatrixItemTags
-local function switch_matrix_item(player, tags, _)
-    local factory = lib.context.get(player, "Factory")  ---@as Factory
-
-    if tags.status == "unrestricted" then
-        for index, item in pairs(factory.matrix_free_items) do
-            if item.type == tags.type and item.name == tags.name then
-                table.remove(factory.matrix_free_items, index)
-                break
-            end
-        end
-    else -- "constrained"
-        local item_proto = prototyper.util.find("items", tags.name, tags.type)
-        table.insert(factory.matrix_free_items, item_proto)
-    end
-
-    solver.update(player)
-    lib.gui.run_refresh(player, "production")
-end
-
 
 ---@param player LuaPlayer
 local function refresh_production_box(player)
@@ -246,13 +127,21 @@ local function refresh_production_box(player)
     production_box_elements.fold_out_subfloors_button.visible = factory_valid
     production_box_elements.fold_out_subfloors_button.toggled = preferences.fold_out_subfloors
 
-    production_box_elements.convert_subfloor_button.visible = factory_valid
-    production_box_elements.convert_subfloor_button.enabled = (current_level > 1)
+    production_box_elements.highlight_items_button.visible = factory_valid
+    production_box_elements.highlight_items_button.toggled = preferences.highlight_items
+
+    production_box_elements.convert_subfloor_button.visible = (current_level > 1)
 
     production_box_elements.solver_flow.visible = factory_valid
     if factory_valid then  ---@cast factory -nil
+        production_box_elements.solver_label.tooltip = {"fp.solver_choice_tt",
+            {preferences.per_floor_solver and "fp.pl_floor" or "fp.pl_factory", 1}}
         for _, button in pairs(production_box_elements.solver_table.children) do
-            button.toggled = (button.tags--[[@as ChangeSolverTags]].solver == factory.solver)
+            local solver_name = button.get_tag("solver")  ---@as SolverName
+            local tooltip = {"fp.solver_" .. solver_name .. "_tt"}
+            button.tooltip = preferences.per_floor_solver
+                and {"", tooltip, {"fp.solver_apply_factory"}} or tooltip
+            button.toggled = (solver_name == floor.solver)
             button.enabled = (not factory.archived)
         end
     end
@@ -282,11 +171,6 @@ local function refresh_production_box(player)
     end
 
     refresh_paste_button(player)
-
-    ui_state.main_elements.solver_frame.visible = false
-    if any_lines_present and factory--[[@cast -nil]].solver == "gaussian" then
-        refresh_solver_frame(player)
-    end
 end
 
 ---@class ChangeFloorTags
@@ -338,6 +222,12 @@ local function build_production_box(player)
     button_fold_out_subfloors.style.margin = {2, 0, 0, 16}
     main_elements.production_box["fold_out_subfloors_button"] = button_fold_out_subfloors
 
+    local button_highlight_items = flow_production.add{type="sprite-button", sprite="utility/cursor_icon",
+        tooltip={"fp.highlight_items_tt"}, tags={mod="fp", on_gui_click="toggle_highlight_items"},
+        style="fp_sprite-button_rounded_icon", mouse_button_filter={"left"}, auto_toggle=true}
+    button_highlight_items.style.top_margin = 2
+    main_elements.production_box["highlight_items_button"] = button_highlight_items
+
     -- TODO: (therenas) - make a nice icon
     local button_sort_floor = flow_production.add{type="sprite-button", sprite="",
         tooltip={"fp.button_sort_floor_tt"}, tags={mod="fp", on_gui_click="sort_floor"},
@@ -351,15 +241,22 @@ local function build_production_box(player)
     button_convert_subfloor.style.top_margin = 2
     main_elements.production_box["convert_subfloor_button"] = button_convert_subfloor
 
+    local button_paste = flow_production.add{type="sprite-button", sprite="utility/import_slot",
+        tooltip={"fp.paste_line_tt"}, tags={mod="fp", on_gui_click="paste_line"},
+        style="fp_sprite-button_rounded_icon", mouse_button_filter={"left"}}
+    button_paste.style.top_margin = 2
+    main_elements.production_box["paste_button"] = button_paste
+
     flow_production.add{type="empty-widget", style="fflib_horizontal_pusher"}
 
     local flow_solver = flow_production.add{type="flow", direction="horizontal"}
     flow_solver.style.horizontal_spacing = 12
-    flow_solver.style.margin = {2, 8, 0, 0}
+    flow_solver.style.top_margin = 2
     flow_solver.style.vertical_align = "center"
     main_elements.production_box["solver_flow"] = flow_solver
-    flow_solver.add{type="label", caption={"fp.info_label", {"fp.solver_choice"}}, style="bold_label",
-        tooltip={"fp.solver_choice_tt"}}
+    local label_solver = flow_solver.add{type="label", caption={"fp.info_label", {"fp.solver_choice"}},
+        style="bold_label"}
+    main_elements.production_box["solver_label"] = label_solver
 
     local table_solvers = flow_solver.add{type="table", column_count=#solver.choices}
     table_solvers.style.horizontal_spacing = 0
@@ -370,15 +267,15 @@ local function build_production_box(player)
         ---@field solver SolverName
         local tags = {mod="fp", on_gui_click="change_solver", solver=name}
         table_solvers.add{type="button", tags=tags, caption={"fp.solver_" .. name},
-            tooltip={"fp.solver_" .. name .. "_tt"}, style="fp_button_push", mouse_button_filter={"left"}}
+            style="fp_button_push", mouse_button_filter={"left"}}
     end
 
 
     -- Main scrollpane
     local scroll_pane_production = frame_vertical.add{type="scroll-pane", style="fflib_naked_scroll_pane_no_padding"}
-    scroll_pane_production.style.extra_right_padding_when_activated = 0
     scroll_pane_production.style.bottom_padding = 12
     scroll_pane_production.style.extra_bottom_padding_when_activated = -12
+    scroll_pane_production.style.extra_right_padding_when_activated = -12
     main_elements.production_box["production_scroll_pane"] = scroll_pane_production
 
     -- Instruction label
@@ -407,40 +304,8 @@ local function build_production_box(player)
     button_repair.style.height = 22
     button_repair.style.padding = {0, 4}
 
-    -- Paste button
-    local button_paste = frame_vertical.add{type="button", caption={"fp.paste_line"}, tooltip={"fp.paste_line_tt"},
-        style="rounded_button", tags={mod="fp", on_gui_click="paste_line"}, mouse_button_filter={"left"}}
-    button_paste.style.margin = 12
-    button_paste.style.minimal_width = 0
-    main_elements.production_box["paste_button"] = button_paste
-
     frame_vertical.add{type="empty-widget", style="fflib_vertical_pusher"}
     frame_vertical.add{type="empty-widget", style="fflib_horizontal_pusher"}
-
-    -- Bottom UI for messages & solver
-    local scroll_pane_messages = frame_vertical.add{type="scroll-pane", vertical_scroll_policy="never",
-        visible=false, style="fflib_naked_scroll_pane_no_padding"}
-    main_elements["messages_frame"] = scroll_pane_messages
-
-    local line_messages = scroll_pane_messages.add{type="line", direction="horizontal"}
-    line_messages.style.margin = -1  -- hack around some scrollpane styling issues
-
-    local flow_messages = scroll_pane_messages.add{type="flow", direction="vertical"}
-    flow_messages.style.padding = {0, 12, 6, 12}
-    main_elements["messages_flow"] = flow_messages
-
-    local scroll_pane_solver = frame_vertical.add{type="scroll-pane", vertical_scroll_policy="never",
-        visible=false, style="fflib_naked_scroll_pane_no_padding"}
-    main_elements["solver_frame"] = scroll_pane_solver
-
-    local line_solver = scroll_pane_solver.add{type="line", direction="horizontal"}
-    line_solver.style.margin = -1  -- hack around some scrollpane styling issues
-
-    local flow_solver_options = scroll_pane_solver.add{type="flow", direction="horizontal"}
-    flow_solver_options.style.padding = {0, 12, 4, 12}
-    flow_solver_options.style.vertical_align = "center"
-    flow_solver_options.style.horizontal_spacing = 12
-    main_elements["solver_flow"] = flow_solver_options
 
     refresh_production_box(player)
 end
@@ -461,6 +326,14 @@ listeners.gui = {
         {
             name = "toggle_fold_out_subfloors",
             handler = toggle_fold_out_subfloors
+        },
+        {
+            name = "toggle_highlight_items",
+            handler = function(player, _, _)
+                local preferences = lib.globals.preferences(player)
+                preferences.highlight_items = not preferences.highlight_items
+                lib.gui.run_refresh(player, "production")
+            end
         },
         {
             name = "sort_floor",
@@ -484,10 +357,6 @@ listeners.gui = {
         {
             name = "paste_line",
             handler = paste_line
-        },
-        {
-            name = "switch_matrix_item",
-            handler = switch_matrix_item
         },
         {
             name = "change_solver",

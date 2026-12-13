@@ -1,5 +1,8 @@
 modal_dialog = {}
 
+local SEARCH_RATE_LIMIT = 10  -- Ticks between modal search runs
+local CONTEXT_MENU_WIDTH = 310
+
 ---@alias ModalDialogType string
 
 ---@class ModalData
@@ -7,6 +10,7 @@ modal_dialog = {}
 ---@field search_handler_name string?
 ---@field next_search_tick MapTick?
 ---@field reset_handler_name string?
+---@field resize_handler_name string?
 ---@field dialog_maximal_height number
 ---@field confirmed_dialog boolean
 
@@ -14,6 +18,7 @@ modal_dialog = {}
 ---@field caption LocalisedString?
 ---@field search_handler_name string?
 ---@field reset_handler_name string?
+---@field resize_handler_name string?
 ---@field subheader_text LocalisedString?
 ---@field subheader_tooltip LocalisedString?
 ---@field disable_scroll_pane boolean?
@@ -27,6 +32,12 @@ modal_dialog = {}
 ---@alias GUICloseAction "submit" | "cancel" | "delete"
 
 -- ** LOCAL UTIL **
+---@param player LuaPlayer
+---@return integer
+local function get_dialog_maximal_height(player)
+    return math.floor(lib.gui.get_layout_resolution(player).height * 0.90)
+end
+
 ---@param player LuaPlayer
 ---@param dialog_settings ModalDialogSettings
 ---@param modal_data ModalData
@@ -58,7 +69,7 @@ local function create_base_dialog(player, dialog_settings, modal_data)
             searchfield.style.size = {150, 26}
             searchfield.style.top_margin = -1
             modal_elements.search_textfield = searchfield
-            modal_dialog.set_searchfield_state(player)
+            lib.gui.set_searchfield_state(player)
 
             flow_title_bar.add{type="sprite-button", tooltip={"fp.search_button_tt"},
                 tags={mod="fp", on_gui_click="focus_modal_searchfield"}, sprite="utility/search",
@@ -106,8 +117,9 @@ local function create_base_dialog(player, dialog_settings, modal_data)
     if dialog_settings.subheader_text then
         local subheader = content_frame.add{type="frame", direction="horizontal", style="subheader_frame"}
         subheader.style.horizontally_stretchable = true
-        subheader.style.padding = 12
-        subheader.add{type="label", caption=dialog_settings.subheader_text,
+        subheader.style.padding = {3, 12, 0 ,12}
+        modal_elements.subheader = subheader
+        modal_elements.subheader_label = subheader.add{type="label", caption=dialog_settings.subheader_text,
             tooltip=dialog_settings.subheader_tooltip, style="semibold_label"}
     end
 
@@ -128,8 +140,7 @@ local function create_base_dialog(player, dialog_settings, modal_data)
     -- Auxiliary flow
     modal_elements.auxiliary_flow = frame_modal_dialog.add{type="flow", direction="vertical"}
 
-    local ui_state = lib.globals.ui_state(player)
-    local dialog_max_height = ui_state.main_dialog_dimensions--[[@cast -nil]].height * 0.96
+    local dialog_max_height = get_dialog_maximal_height(player)
     modal_data.dialog_maximal_height = dialog_max_height
     frame_modal_dialog.style.maximal_height = dialog_max_height  ---@as integer
 
@@ -174,6 +185,10 @@ local function create_base_dialog(player, dialog_settings, modal_data)
         modal_elements.dialog_submit_button = button_submit
     end
 
+    if dialog_settings.resize_handler_name then
+        modal_data.resize_handler_name = dialog_settings.resize_handler_name
+    end
+
     return frame_modal_dialog
 end
 
@@ -195,7 +210,8 @@ function modal_dialog.enter(player, metadata, dialog_open, early_abort)
     if main_dialog.is_in_focus(player) then
         local interface_dimmer = player.gui.screen.add{type="frame", style="fp_frame_semitransparent",
             tags={mod="fp", on_gui_click="re-layer_interface_dimmer"}, visible=(not metadata.skip_dimmer)}
-        interface_dimmer.style.size = ui_state.main_dialog_dimensions
+        local dimensions = main_dialog.get_dimensions(player)
+        interface_dimmer.style.size = {dimensions.width, dimensions.height}
         interface_dimmer.location = ui_state.main_elements.main_frame.location
         ui_state.modal_data.modal_elements.interface_dimmer = interface_dimmer
     end
@@ -241,10 +257,30 @@ function modal_dialog.exit(player, action, skip_opened, dialog_close)
 end
 
 
+-- Updates overlays after the main interface is rebuilt
+---@param player LuaPlayer
+function modal_dialog.refresh_layering(player)
+    local ui_state = lib.globals.ui_state(player)
+    local modal_data = ui_state.modal_data
+    if modal_data then
+        local modal_elements = modal_data.modal_elements
+        local dimmer = modal_elements.interface_dimmer
+        if dimmer then
+            local dimensions = main_dialog.get_dimensions(player)
+            dimmer.style.size = {dimensions.width, dimensions.height}
+            dimmer.location = ui_state.main_elements.main_frame.location
+            dimmer.bring_to_front()
+        end
+        modal_elements.modal_frame.bring_to_front()
+    end
+    if ui_state.context_menu then ui_state.context_menu.bring_to_front() end
+end
+
+
 ---@param player LuaPlayer
 ---@param menu_tags Tags
 ---@param handler string
----@param actions GUIActionTable[]
+---@param actions GUIAction[]
 ---@param location GuiLocation
 function modal_dialog.open_context_menu(player, menu_tags, handler, actions, location)
     local ui_state = lib.globals.ui_state(player)
@@ -257,31 +293,40 @@ function modal_dialog.open_context_menu(player, menu_tags, handler, actions, loc
     button_flow.style.vertical_spacing = 0
 
     local action_counter = 0
-    local active_limitations = lib.actions.current_limitations(player)
+    local flags = menu_tags.flags  ---@as GUIActionFlags?
 
-    for _, action in pairs(actions) do
-        if lib.actions.allowed(action.limitations, active_limitations) then
-            local caption = {"fp.tt_title", {"fp.action_" .. action.name}}
-            ---@class ChooseContextActionTags
-            ---@field tags Tags
-            ---@field handler string
-            ---@field action string
-            local tags = {mod="fp", on_gui_click="choose_context_action", tags=menu_tags,
-                handler=handler, action=action.name}
-            local button = button_flow.add{type="button", tags=tags, style="list_box_item",
-                mouse_button_filter={"left"}}
-            button.style.width = MAGIC_NUMBERS.context_menu_width
+    for _, action in ipairs(actions) do
+        if not lib.actions.is_visible(action, flags) then goto continue end
 
-            local flow = button.add{type="flow", direction="horizontal"}
-            flow.style.width = MAGIC_NUMBERS.context_menu_width
-            flow.style.right_padding = 20
-            flow.add{type="label", caption=caption, style="bold_label"}
-            flow.add{type="empty-widget", style="fflib_horizontal_pusher"}
-            flow.add{type="label", caption=action.shortcut_string}
+        ---@class ChooseContextActionTags
+        ---@field tags Tags
+        ---@field handler string
+        ---@field action string
+        local tags = {mod="fp", on_gui_click="choose_context_action", tags=menu_tags,
+            handler=handler, action=action.name}
+        local enabled, warning = lib.actions.is_enabled(action, flags)
+        local button = button_flow.add{type="button", tags=tags, style="list_box_item",
+            mouse_button_filter={"left"}, enabled=enabled,
+            tooltip=warning and {"fp.warning_with_icon", warning} or nil}
+        button.style.width = CONTEXT_MENU_WIDTH
 
-            action_counter = action_counter + 1
-        end
+        local flow = button.add{type="flow", direction="horizontal"}
+        flow.style.width = CONTEXT_MENU_WIDTH
+        flow.style.right_padding = 20
+        flow.add{type="label", caption={"fp.tt_title", {"fp.action_" .. action.name}}, style="bold_label"}
+        flow.add{type="empty-widget", style="fflib_horizontal_pusher"}
+        flow.add{type="label", caption=action.binding_string}
+
+        action_counter = action_counter + 1
+        ::continue::
     end
+
+    if action_counter == 0 then
+        frame_modal_dialog.destroy()
+        ui_state.context_menu = nil
+        return
+    end
+
     local dialog_height = action_counter * 28
     button_flow.style.height = dialog_height
 
@@ -291,7 +336,7 @@ function modal_dialog.open_context_menu(player, menu_tags, handler, actions, loc
     local distance_to_bottom = player.display_resolution.height - location.y
     if distance_to_bottom < scaled_dialog_height then location.y = location.y - scaled_dialog_height end
 
-    local scaled_dialog_width = MAGIC_NUMBERS.context_menu_width * player.display_scale
+    local scaled_dialog_width = CONTEXT_MENU_WIDTH * player.display_scale
     local distance_to_right = player.display_resolution.width - location.x
     if distance_to_right < scaled_dialog_width then location.x = location.x - scaled_dialog_width end
 
@@ -314,19 +359,6 @@ function modal_dialog.close_context_menu(player)
     end
 end
 
-
----@param player LuaPlayer
-function modal_dialog.set_searchfield_state(player)
-    local player_table = lib.globals.player_table(player)
-    if not player_table.ui_state.modal_dialog_type then return end
-    local modal_data = player_table.ui_state.modal_data  ---@as ModalData
-    local searchfield = modal_data.modal_elements.search_textfield
-    if not searchfield then return end
-
-    local status = (player_table.translation_tables ~= nil)
-    searchfield.enabled = status  -- disables on nil and false
-    searchfield.tooltip = (status) and {"fp.searchfield_tt"} or {"fp.warning_with_icon", {"fp.searchfield_not_ready_tt"}}
-end
 
 ---@param player LuaPlayer
 function modal_dialog.run_search(player)
@@ -354,57 +386,20 @@ function modal_dialog.set_submit_button_state(modal_elements, enabled, message)
 end
 
 
----@param player LuaPlayer
----@param selector_name string
-function modal_dialog.enter_selection_mode(player, selector_name)
-    local ui_state = lib.globals.ui_state(player)
-    ---@cast ui_state.modal_data -nil
-
-    player.clear_cursor()
-    player.cursor_stack--[[@cast -nil]].set_stack(selector_name)
-    ui_state.active_selector = selector_name
-
-    local frame_main_dialog = ui_state.main_elements.main_frame
-    frame_main_dialog.visible = false
-    main_dialog.set_pause_state(player, frame_main_dialog, true)
-
-    local modal_elements = ui_state.modal_data.modal_elements
-    modal_elements.interface_dimmer.visible = false
-
-    modal_elements.modal_frame.ignored_by_interaction = true
-    modal_elements.modal_frame.location = {25, 50}
-end
-
-
----@param player LuaPlayer
-function modal_dialog.leave_selection_mode(player)
-    local ui_state = lib.globals.ui_state(player)
-    ---@cast ui_state.modal_data -nil
-
-    ---@cast player.cursor_stack -nil
-    if player.cursor_stack.valid_for_read and
-            player.cursor_stack.name == ui_state.active_selector then
-        player.cursor_stack.clear()
-    end
-    ui_state.active_selector = nil
-
-    local modal_elements = ui_state.modal_data.modal_elements
-    modal_elements.interface_dimmer.visible = true
-
-    -- player.opened needs to be set because on_gui_closed sets it to nil
-    player.opened = modal_elements.modal_frame
-    modal_elements.modal_frame.ignored_by_interaction = false
-    modal_elements.modal_frame.force_auto_center()
-
-    local frame_main_dialog = ui_state.main_elements.main_frame
-    frame_main_dialog.visible = true
-
-    main_dialog.set_pause_state(player, frame_main_dialog)
-end
-
-
 -- ** EVENTS **
 local listeners = {}  ---@type ListenerDefinitions
+
+---@param player LuaPlayer
+local function resize_modal_dialog(player)
+    local modal_data = lib.globals.modal_data(player)
+    if not modal_data then return end
+
+    modal_data.dialog_maximal_height = get_dialog_maximal_height(player)
+    local frame = modal_data.modal_elements.modal_frame
+    frame.style.maximal_height = modal_data.dialog_maximal_height  ---@as integer
+    if modal_data.resize_handler_name then GLOBAL_HANDLERS[modal_data.resize_handler_name](modal_data) end
+    frame.force_auto_center()
+end
 
 listeners.gui = {
     on_gui_click = {
@@ -436,7 +431,8 @@ listeners.gui = {
             handler = function(player, tags, _)
                 ---@cast tags ChooseContextActionTags
                 modal_dialog.close_context_menu(player)
-                MODIFIER_ACTIONS[tags.handler].handler(player, tags.tags, tags.action)
+                local registered_handler = GUI_HANDLERS[tags.handler]
+                registered_handler.handler(player, tags.tags, tags.action)
             end
         },
         {
@@ -466,7 +462,7 @@ listeners.gui = {
     on_gui_text_changed = {
         {
             name = "modal_searchfield",
-            timeout = MAGIC_NUMBERS.modal_search_rate_limit,
+            timeout = SEARCH_RATE_LIMIT,
             handler = function(player, _, _)
                 local modal_data = lib.globals.modal_data(player)  ---@as ModalData
                 local search_tick = modal_data.next_search_tick
@@ -475,7 +471,7 @@ listeners.gui = {
                 modal_dialog.run_search(player)
 
                 -- Set up delayed search update to circumvent issues caused by rate limiting
-                local desired_tick = game.tick + MAGIC_NUMBERS.modal_search_rate_limit
+                local desired_tick = game.tick + SEARCH_RATE_LIMIT
 
                 ---@class RunDelayedModalSearchMetadata
                 ---@field player_index PlayerIndex
@@ -495,9 +491,7 @@ listeners.gui = {
                 local ui_state = lib.globals.ui_state(player)
                 ---@cast ui_state.modal_data -nil
 
-                if ui_state.active_selector ~= nil then
-                    modal_dialog.leave_selection_mode(player)
-                elseif ui_state.context_menu == nil then  -- don't close if opening context menu
+                if ui_state.context_menu == nil then  -- don't close if opening context menu
                     -- Here, we need to distinguish between submitting a dialog with E or ESC
                     local action = (ui_state.modal_data.confirmed_dialog) and "submit" or "cancel"
                     lib.gui.close_dialog(player, action)
@@ -517,10 +511,11 @@ listeners.gui = {
 }  ---@as GUIListenerDefinition
 
 listeners.player = {
+    on_player_display_resolution_changed = resize_modal_dialog,
+    on_player_display_scale_changed = resize_modal_dialog,
+
     fp_confirm_dialog = function(player, _)
-        if lib.globals.ui_state(player).active_selector == nil then
-            lib.gui.close_dialog(player, "submit")
-        end
+        lib.gui.close_dialog(player, "submit")
     end,
 
     fp_confirm_gui = function(player, _)

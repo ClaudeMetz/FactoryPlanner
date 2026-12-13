@@ -3,3 +3,5 @@
 .emmyrc.json
 .vscode
 .claude
+CLAUDE.md
+__pycache__/

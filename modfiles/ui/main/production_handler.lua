@@ -4,24 +4,31 @@ local SimpleItem = require("backend.data.SimpleItem")
 
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
----@param tags MoveLineTags
----@param event EventData.on_gui_click
-local function handle_line_move_click(player, tags, event)
-    local line = OBJECT_INDEX[tags.line_id]  ---@type Line
-    local floor = line.parent
+---@param tags PlaceLineTags
+local function place_line(player, tags, _)
+    local ui_state = lib.globals.ui_state(player)
+    local held_line = OBJECT_INDEX[ui_state.held_object_id]  ---@as LineObject
+    local relative_line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
+    local floor = relative_line.parent  ---@as Floor
 
-    local spots_to_shift = (event.control) and 5 or ((not event.shift) and 1 or nil)
-    if floor.level > 1 and tags.direction == "previous" then
-        local spots_to_top = 0
-        for previous_line in floor:iterator(nil, line.previous, "previous") do
-            if previous_line.id ~= floor.first--[[@cast -nil]].id then
-                spots_to_top = spots_to_top + 1
-            end
-        end
-        spots_to_shift = (spots_to_shift == nil) and spots_to_top
-            or math.min(spots_to_shift--[[@cast -nil]], spots_to_top)
-    end
-    floor:shift(line, tags.direction, spots_to_shift)
+    floor:move(held_line, relative_line, tags.direction)
+    ui_state.held_object_id = nil  -- consume the held object
+
+    solver.update(player)
+    lib.gui.run_refresh(player, "production")
+end
+
+---@param player LuaPlayer
+---@param event PlayerEventData
+local function move_held_line(player, event)
+    if not main_dialog.is_in_focus(player) then return end
+
+    local line = lib.gui.held_object(player, "production_table")  ---@as LineObject?
+    if not line then return end
+
+    local direction = (event.input_name == "fp_move_up") and "previous" or "next"
+    local floor = line.parent  ---@as Floor
+    floor:shift(line, direction, 1)
 
     solver.update(player)
     lib.gui.run_refresh(player, "production")
@@ -30,7 +37,7 @@ end
 ---@param line Line
 ---@return Floor
 local function convert_line_to_subfloor(line)
-    local subfloor = Floor.init(line.parent.level + 1)
+    local subfloor = Floor.init(line.parent.level + 1, line.parent.solver)
     line.parent:replace(line, subfloor)
     line.next, line.previous = nil, nil
     subfloor:insert(line)
@@ -47,18 +54,8 @@ local function handle_line_recipe_click(player, tags, action)
     local relevant_line = (line.class == "Floor") and line.first or line
 
     if action == "open_subfloor" then
-        if relevant_line.recipe.production_type == "consume" then
-            lib.messages.raise(player, "error", {"fp.error_no_subfloor_on_byproduct_recipes"}, 1)
-            return
-        end
-
         local new_context = line  ---@as LineObject
         if line.class == "Line" then
-            if lib.context.get(player, "Factory")--[[@as Factory]].archived then
-                lib.messages.raise(player, "error", {"fp.error_no_new_subfloors_in_archive"}, 1)
-                return
-            end
-
             new_context = convert_line_to_subfloor(line)
             solver.update(player)
         end
@@ -84,7 +81,9 @@ local function handle_line_recipe_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "delete" then
+    elseif action == "delete" or action == "cut" then
+        if action == "cut" then lib.clipboard.copy(player, line, true) end
+
         local floor = line.parent
         floor:remove(line, true)
 
@@ -96,30 +95,9 @@ local function handle_line_recipe_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "factoriopedia" then
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
         local proto = relevant_line.recipe.proto  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto("recipe", proto.name, proto))
-    end
-end
-
--- Handles the defining recipe of a floor (ie. first one of a subfloor)
----@param player LuaPlayer
----@param tags ActOnLineObjectRecipe
----@param action string
-local function handle_floor_recipe_click(player, tags, action)
-    local line = OBJECT_INDEX[tags.line_id]  ---@as Line
-
-    if action == "copy" then
-        lib.clipboard.copy(player, line)
-
-    elseif action == "toggle" then
-        line.active = not line.active
-        solver.update(player)
-        lib.gui.run_refresh(player, "production")
-
-    elseif action == "factoriopedia" then
-        local proto = line.recipe.proto  ---@as FPRecipePrototype
-        player.open_factoriopedia_gui(lib.get_factoriopedia_proto("recipe", proto.name, proto))
+        lib.open_prototype_gui(player, proto, action)
     end
 end
 
@@ -130,7 +108,7 @@ local function handle_machine_click(player, tags, action)
     local machine = OBJECT_INDEX[tags.machine_id]  ---@as Machine
     local line = machine.parent
 
-    if action == "put_into_cursor" then
+    if action == "pipette" then
         local success = lib.cursor.set_entity(player, line, machine)
         if success then main_dialog.toggle(player) end
 
@@ -143,8 +121,8 @@ local function handle_machine_click(player, tags, action)
     elseif action == "paste" then
         lib.clipboard.paste(player, machine)
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(prototypes["entity"][machine.proto.name])
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, machine.proto, action)
     end
 end
 
@@ -172,7 +150,7 @@ local function handle_beacon_click(player, tags, action)
     local beacon = OBJECT_INDEX[tags.beacon_id]  ---@as Beacon
     local line = beacon.parent
 
-    if action == "put_into_cursor" then
+    if action == "pipette" then
         local success = lib.cursor.set_entity(player, line, beacon)
         if success then main_dialog.toggle(player) end
 
@@ -185,13 +163,15 @@ local function handle_beacon_click(player, tags, action)
     elseif action == "paste" then
         lib.clipboard.paste(player, beacon)
 
-    elseif action == "delete" then
+    elseif action == "delete" or action == "cut" then
+        if action == "cut" then lib.clipboard.copy(player, beacon, true) end
+
         line:set_beacon(nil)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(prototypes["entity"][beacon.proto.name])
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, beacon.proto, action)
     end
 end
 
@@ -229,7 +209,9 @@ local function handle_module_click(player, tags, action)
     elseif action == "paste" then
         lib.clipboard.paste(player, module)
 
-    elseif action == "delete" then
+    elseif action == "delete" or action == "cut" then
+        if action == "cut" then lib.clipboard.copy(player, module, true) end
+
         local module_set = module.parent
         module_set:remove(module)
 
@@ -241,8 +223,11 @@ local function handle_module_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(prototypes["item"][module.proto.name])
+    elseif action == "pipette" then
+        player.pipette(prototypes.item[module.proto.name], module.quality_proto.name, true)
+
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, module.proto, action)
     end
 end
 
@@ -251,27 +236,21 @@ end
 ---@param action string
 local function handle_item_click(player, tags, action)
     local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
-    local item_list = (tags.catalyst) and line--[[@as Line]].recipe.catalysts or line
+    local item_list = (tags.flags.catalyst) and line--[[@as Line]].recipe.catalysts or line
     local item = item_list[tags.item_category .. "s"][tags.item_index]
+    local amount
+    if tags.flags.catalyst then
+        amount = item.amount * line--[[@as Line]].production_ratio
+    elseif tags.flags.target then
+        amount = item.target_amount or 0
+    else
+        amount = item:get_remaining_amount()
+    end
 
-    if action == "prioritize" then
-        if line.class ~= "Line" then
-            lib.cursor.create_flying_text(player, {"fp.can_only_edit_line_items"})
-            return
-        end  ---@cast line Line
-
-        -- A byproduct recipe's throughput is defined by its ingredients, a normal one's by its products
-        local consuming = (line.recipe.production_type == "consume")
-        if tags.item_category ~= ((consuming) and "ingredient" or "product") then
-            local message = (consuming) and {"fp.warning_prioritize_ingredient"}
-                or {"fp.warning_prioritize_product"}
-            lib.messages.raise(player, "warning", message, 1)
-            return
-        end
-
+    if action == "prioritize" then  ---@cast line Line
         local proto = item.proto
         -- Ingredients are kept under their base name, so the temperature needs adding back on
-        if consuming and proto.type == "fluid" then
+        if tags.flags.ingredient and proto.type == "fluid" then
             local item_name = line.recipe:get_name_with_temperature(proto)
             proto = prototyper.util.find("items", item_name, "fluid")  ---@as FPItemPrototype
         end
@@ -282,8 +261,8 @@ local function handle_item_click(player, tags, action)
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
-    elseif action == "add_recipe_to_end" or action == "add_recipe_below" then
-        local production_type = (tags.item_category == "byproduct") and "consume" or "produce"
+    elseif action == "add_producing_recipe" or action == "add_consuming_recipe" or action == "add_recipe_below" then
+        local production_type = tags.flags.consume and "consume" or "produce"
         local add_after_line_id = (action == "add_recipe_below") and line.id or nil
 
         local proto, recipe_id = item.proto, nil
@@ -298,19 +277,15 @@ local function handle_item_click(player, tags, action)
             add_after_line_id=add_after_line_id, production_type=production_type,
             category_id=proto.category_id, product_id=proto.id}})
 
-    elseif action == "edit_temperature" then
-        if item.proto.type ~= "fluid" then
-            lib.cursor.create_flying_text(player, {"fp.can_only_edit_fluids"})
-            return
-        elseif line.class ~= "Line" then
-            lib.cursor.create_flying_text(player, {"fp.can_only_edit_line_items"})
-            return
-        end  ---@cast line Line
-        if #line.recipe.temperature_data[item.proto.name].applicable_values == 1 then
-            lib.cursor.create_flying_text(player, {"fp.can_only_edit_multiple_choices"})
-            return
+    elseif action == "adjust_weight" then
+        local proto = item.proto
+        if proto.type == "fluid" and tags.item_category == "ingredient" and line.class == "Line" then
+            local name = line--[[@as Line]].recipe:get_name_with_temperature(proto)
+            proto = prototyper.util.find("items", name, "fluid")
         end
+        solver_bar.add_item_weight(player, proto)
 
+    elseif action == "edit_temperature" then  ---@cast line Line
         lib.gui.open_dialog(player, {dialog="item", modal_data={recipe_id=line.recipe.id,
             category_id=item.proto.category_id, name=item.proto.name}})
 
@@ -321,21 +296,20 @@ local function handle_item_click(player, tags, action)
             proto = prototyper.util.find("items", item_name, "fluid")
         end
 
-        local copyable_item = SimpleItem.init(nil, proto, item.amount)
+        local copyable_item = SimpleItem.init(nil, proto, amount)
         lib.clipboard.copy(player, copyable_item)
 
     elseif action == "paste" then
-        if line.class ~= "Line" then return end
-        if tags.item_category ~= "ingredient" then return end
         lib.clipboard.paste(player, item)
 
-    elseif action == "put_into_cursor" then
-        lib.cursor.handle_item_click(player, item.proto, item.amount)
+    elseif action == "pipette" then
+        lib.cursor.pipette_item(player, item.proto)
 
-    elseif action == "factoriopedia" then
-        local name = item.proto.name
-        if item.proto.temperature then name = item.proto.base_name end
-        player.open_factoriopedia_gui(prototypes[item.proto.type][name])
+    elseif action == "put_into_combinator" then
+        lib.cursor.put_into_combinator(player, item.proto, amount)
+
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -346,7 +320,7 @@ local function handle_fuel_click(player, tags, action)
     local fuel = OBJECT_INDEX[tags.fuel_id]  ---@as Fuel
     local line = fuel.parent.parent
 
-    if action == "add_recipe_to_end" or action == "add_recipe_below" then
+    if action == "add_producing_recipe" or action == "add_recipe_below" then
         local add_after_line_id = (action == "add_recipe_below") and line.id or nil
 
         local proto = prototyper.util.find("items", fuel.proto.name, fuel.proto.type)
@@ -359,12 +333,11 @@ local function handle_fuel_click(player, tags, action)
             add_after_line_id=add_after_line_id, production_type="produce",
             category_id=proto.category_id, product_id=proto.id}})
 
-    elseif action == "edit_temperature" then
-        if fuel.proto.type ~= "fluid" then
-            lib.cursor.create_flying_text(player, {"fp.can_only_edit_fluids"})
-            return
-        end
+    elseif action == "adjust_weight" then
+        local proto = prototyper.util.find("items", fuel:get_name_with_temperature(), fuel.proto.type)
+        solver_bar.add_item_weight(player, proto--[[@as FPItemPrototype]])
 
+    elseif action == "edit_temperature" then
         lib.gui.open_dialog(player, {dialog="item", modal_data={fuel_id=fuel.id,
             category_id=fuel.proto.category_id, name=fuel.proto.name}})
 
@@ -377,11 +350,14 @@ local function handle_fuel_click(player, tags, action)
     elseif action == "paste" then
         lib.clipboard.paste(player, fuel)
 
-    elseif action == "put_into_cursor" then
-        lib.cursor.handle_item_click(player, fuel.proto--[[@as FPFuelPrototype]], fuel.amount)
+    elseif action == "pipette" then
+        lib.cursor.pipette_item(player, fuel.proto--[[@as FPFuelPrototype]])
 
-    elseif action == "factoriopedia" then
-        player.open_factoriopedia_gui(prototypes[fuel.proto.type][fuel.proto.name])
+    elseif action == "put_into_combinator" then
+        lib.cursor.put_into_combinator(player, fuel.proto--[[@as FPFuelPrototype]], fuel.amount)
+
+    elseif action == "factoriopedia" or action == "prototype_explorer" then
+        lib.open_prototype_gui(player, fuel.proto, action)
     end
 end
 
@@ -389,41 +365,109 @@ end
 -- ** EVENTS **
 local listeners = {}  ---@type ListenerDefinitions
 
+---@param flags GUIActionFlags
+---@return boolean
+local function is_regular_recipe(flags)
+    return not flags.defining_recipe
+end
+
+---@param flags GUIActionFlags
+---@return boolean?
+local function show_add_item_recipe(flags)
+    return not flags.catalyst
+        and (not flags.entity or flags.special)
+end
+
+---@param flags GUIActionFlags
+---@return boolean?
+local function show_item_temperature(flags)
+    return flags.fluid and flags.ingredient and not flags.subfloor
+end
+
+---@param flags GUIActionFlags
+---@return boolean
+local function show_prioritize_item(flags)
+    return not (not flags.sequential or flags.entity or flags.catalyst or flags.subfloor)
+end
+
+---@param flags GUIActionFlags
+---@return boolean?
+local function is_fluid(flags)
+    return flags.fluid
+end
+
+---@param flags GUIActionFlags
+---@return boolean
+---@return LocalisedString? warning
+local function can_paste_recipe(flags)
+    if flags.defining_recipe then return false, {"fp.subfloor_defining_recipe_paste"} end
+    return lib.actions.can_edit_factory(flags)
+end
+
+---@param flags GUIActionFlags
+---@return boolean
+---@return LocalisedString? warning
+local function can_cut_recipe(flags)
+    if flags.defining_recipe then return false, {"fp.subfloor_defining_recipe_cut"} end
+    return lib.actions.can_edit_factory(flags)
+end
+
+---@param flags GUIActionFlags
+---@return boolean
+---@return LocalisedString? warning
+local function can_delete_recipe(flags)
+    if flags.defining_recipe then return false, {"fp.subfloor_defining_recipe_delete"} end
+    return lib.actions.can_edit_factory(flags)
+end
+
+---@param flags GUIActionFlags
+---@return boolean
+---@return LocalisedString? warning
+local function can_open_subfloor(flags)
+    if flags.archived and not flags.subfloor then return false, {"fp.subfloor_archived_factory"} end
+    return true
+end
+
 listeners.gui = {
     on_gui_click = {
         {
-            name = "move_line",
-            handler = handle_line_move_click
+            name = "place_line",
+            timeout = 10,
+            handler = place_line
+        },
+        {
+            name = "pick_up_line",
+            handler = function(player, tags, _)
+                ---@cast tags PickUpLineTags
+                local ui_state = lib.globals.ui_state(player)
+                ui_state.held_object_id = (tags.line_id ~= ui_state.held_object_id)
+                    and tags.line_id or nil
+                lib.gui.run_refresh(player, "production_table")
+            end
         },
         {
             name = "act_on_line_recipe",
             actions_table = {
-                open_subfloor = {shortcut="left", show=true},  -- does its own archive check
+                open_subfloor = {shortcut="left", core=true, show=is_regular_recipe, enable=can_open_subfloor},
+                toggle = {shortcut="control-left", enable=lib.actions.can_edit_factory},
+                delete = {input="delete", enable=can_delete_recipe},
                 copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                toggle = {shortcut="control-left", limitations={archive_open=false}},
-                delete = {shortcut="control-right", limitations={archive_open=false}},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", enable=can_paste_recipe},
+                cut = {shortcut="control-right", enable=can_cut_recipe},
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_line_recipe_click
         },
         {
-            name = "act_on_floor_recipe",
-            actions_table = {
-                copy = {shortcut="shift-right"},
-                toggle = {shortcut="control-left", limitations={archive_open=false}},
-                factoriopedia = {shortcut="alt-left"}
-            },
-            handler = handle_floor_recipe_click
-        },
-        {
             name = "act_on_line_machine",
             actions_table = {
-                edit = {shortcut="left", limitations={archive_open=false}, show=true},
+                edit = {shortcut="left", core=true, enable=lib.actions.can_edit_factory},
                 copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
+                pipette = {input="pipette", enable=lib.actions.can_pipette},
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_machine_click
         },
@@ -434,12 +478,14 @@ listeners.gui = {
         {
             name = "act_on_line_beacon",
             actions_table = {
-                edit = {shortcut="left", limitations={archive_open=false}, show=true},
+                edit = {shortcut="left", core=true, enable=lib.actions.can_edit_factory},
+                delete = {input="delete", enable=lib.actions.can_edit_factory},
                 copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                delete = {shortcut="control-right", limitations={archive_open=false}},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
+                cut = {shortcut="control-right", enable=lib.actions.can_edit_factory},
+                pipette = {input="pipette", enable=lib.actions.can_pipette},
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_beacon_click
         },
@@ -450,128 +496,53 @@ listeners.gui = {
         {
             name = "act_on_line_module",
             actions_table = {
-                edit = {shortcut="left", limitations={archive_open=false}, show=true},
+                edit = {shortcut="left", core=true, enable=lib.actions.can_edit_factory},
+                delete = {input="delete", enable=lib.actions.can_edit_factory},
                 copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                delete = {shortcut="control-right", limitations={archive_open=false}},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
+                cut = {shortcut="control-right", enable=lib.actions.can_edit_factory},
+                pipette = {input="pipette"},
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_module_click
         },
         {
-            name = "act_on_line_product",
+            name = "act_on_line_item",
             actions_table = {
-                prioritize = {shortcut="control-right", limitations={archive_open=false, sequential_solver=true}},
+                add_producing_recipe = {shortcut="left", core=true, enable=lib.actions.can_add_recipe,
+                    show=function(flags) return not flags.consume and show_add_item_recipe(flags) end},
+                add_consuming_recipe = {shortcut="left", core=true, enable=lib.actions.can_add_recipe,
+                    show=function(flags) return flags.consume and show_add_item_recipe(flags) end},
+                add_recipe_below = {show=show_add_item_recipe, enable=lib.actions.can_add_recipe},
+                edit_temperature = {shortcut="control-left", core=true, show=show_item_temperature, enable=lib.actions.can_edit_temperature},
+                adjust_weight = {show=lib.actions.show_adjust_weight, enable=lib.actions.can_adjust_weight},
+                prioritize = {show=show_prioritize_item, enable=lib.actions.can_edit_factory},
                 copy = {shortcut="shift-right"},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", show=show_item_temperature, enable=lib.actions.can_edit_temperature},
+                pipette = {input="pipette", enable=lib.actions.can_pipette},
+                put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category = "product"
-                handle_item_click(player, tags, action--[[@as string]])
-            end
-        },
-        {
-            name = "act_on_line_byproduct",
-            actions_table = {
-                add_recipe_to_end = {shortcut="left", limitations={archive_open=false}, show=true},
-                add_recipe_below = {limitations={archive_open=false}},
-                copy = {shortcut="shift-right"},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category = "byproduct"
-                handle_item_click(player, tags, action--[[@as string]])
-            end
-        },
-        {
-            name = "act_on_line_special_byproduct",
-            actions_table = {
-                add_recipe_to_end = {shortcut="left", limitations={archive_open=false}, show=true},
-                add_recipe_below = {limitations={archive_open=false}}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category = "byproduct"
-                handle_item_click(player, tags, action--[[@as string]])
-            end
-        },
-        {
-            name = "act_on_line_ingredient",
-            actions_table = {
-                add_recipe_to_end = {shortcut="left", limitations={archive_open=false}, show=true},
-                add_recipe_below = {limitations={archive_open=false}},
-                edit_temperature = {shortcut="control-left", limitations={archive_open=false}, show=true},
-                prioritize = {shortcut="control-right", limitations={archive_open=false, sequential_solver=true}},
-                copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category = "ingredient"
-                handle_item_click(player, tags, action--[[@as string]])
-            end
-        },
-        {
-            -- The catalyst an ingredient was reduced to still needs to offer its temperature,
-            -- since that is what decides whether it cancels with its peer product at all
-            name = "act_on_line_catalyst_ingredient",
-            actions_table = {
-                edit_temperature = {shortcut="control-left", limitations={archive_open=false}, show=true},
-                copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category, tags.catalyst = "ingredient", true
-                handle_item_click(player, tags, action--[[@as string]])
-            end
-        },
-        {
-            name = "act_on_line_catalyst_product",
-            actions_table = {
-                copy = {shortcut="shift-right"},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category, tags.catalyst = "product", true
-                handle_item_click(player, tags, action--[[@as string]])
-            end
+            handler = handle_item_click
         },
         {
             name = "act_on_line_fuel",
             actions_table = {
-                add_recipe_to_end = {shortcut="left", limitations={archive_open=false}, show=true},
-                add_recipe_below = {limitations={archive_open=false}},
-                edit_temperature = {shortcut="control-left", limitations={archive_open=false}, show=true},
-                edit_fuel = {limitations={archive_open=false}},
+                add_producing_recipe = {shortcut="left", core=true, enable=lib.actions.can_add_recipe},
+                add_recipe_below = {enable=lib.actions.can_add_recipe},
+                edit_temperature = {shortcut="control-left", core=true, show=is_fluid, enable=lib.actions.can_edit_temperature},
+                edit_fuel = {enable=lib.actions.can_edit_factory},
+                adjust_weight = {show=lib.actions.show_adjust_weight, enable=lib.actions.can_adjust_weight},
                 copy = {shortcut="shift-right"},
-                paste = {shortcut="shift-left", limitations={archive_open=false}},
-                put_into_cursor = {shortcut="alt-right"},
-                factoriopedia = {shortcut="alt-left"}
+                paste = {shortcut="shift-left", enable=lib.actions.can_edit_factory},
+                pipette = {input="pipette", enable=lib.actions.can_pipette},
+                put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
+                factoriopedia = {shortcut="alt-left"},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
             },
             handler = handle_fuel_click
-        },
-        {
-            name = "act_on_line_special_ingredient",
-            actions_table = {
-                add_recipe_to_end = {shortcut="left", limitations={archive_open=false}, show=true},
-                add_recipe_below = {limitations={archive_open=false}}
-            },
-            handler = function(player, tags, action)
-                ---@cast tags ActOnLineItem
-                tags.item_category = "ingredient"
-                handle_item_click(player, tags, action--[[@as string]])
-            end
         }
     },
     on_gui_checked_state_changed = {
@@ -587,20 +558,6 @@ listeners.gui = {
     },
     on_gui_text_changed = {
         {
-            name = "change_line_percentage",
-            handler = function(player, tags, event)
-                ---@cast tags ChangeLinePercentageTags
-                ---@cast event EventData.on_gui_text_changed
-                local line = OBJECT_INDEX[tags.line_id]  ---@as Line
-                local relevant_line = (line.class == "Floor") and line.first or line
-                relevant_line.percentage = tonumber(event.element.text) or 100
-
-                -- Re-run solve only after a delay so it doesn't become out of sync
-                local factory = lib.context.get(player, "Factory")  ---@as Factory
-                factory:schedule_solver_update(game.tick + 300, player)
-            end
-        },
-        {
             name = "line_comment",
             handler = function(_, tags, event)
                 ---@cast tags LineCommentTags
@@ -610,16 +567,12 @@ listeners.gui = {
                 relevant_line.comment = event.element.text
             end
         }
-    },
-    on_gui_confirmed = {
-        {
-            name = "set_line_percentage",
-            handler = function(player, _, _)
-                solver.update(player)
-                lib.gui.run_refresh(player, "production")
-            end
-        }
     }
 }  ---@as GUIListenerDefinition
+
+listeners.player = {
+    fp_move_up = move_held_line,
+    fp_move_down = move_held_line
+}
 
 return { listeners }

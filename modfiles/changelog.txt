@@ -6,6 +6,176 @@ Date: 00. 00. 0000
   Bugfixes:
 
 ---------------------------------------------------------------------------------------------------
+Version: 2.1.23
+Date: 13. 12. 2026
+  Features:
+    - Added a mod-wide search field to the main interface (#164)
+    - Added hover highlighting of same items to the district overview (#942)
+    - Added Up and Down arrow key navigation in the factory list
+  Changes:
+    - Improved compatibility with Maraxis fishing towers (#900) (Thanks clifffrey!)
+    - Changed utility dialog handcrafting to allow going over the required amounts
+    - Adjusted the presentation of highlighting of same item buttons
+    - Adjusted checked-off recipes in the compact dialog to fade out instead of turning grayscale
+    - Added the factory name and purpose to generated constant combinator descriptions
+    - Added an icon to mining recipes and deposit ingredients to make them distinct
+    - Bumped the required Factorio version to 2.1.26
+  Bugfixes:
+    - Fixed a crash when pipetting an agricultural tower (#957)
+    - Fixed a crash when trying to handcraft without being a player (#963)
+    - Fixed stale production rates and machine counts after editing recipes in folded-out subfloors (#967)
+    - Fixed a crash when resizing the Factorio window to a small size (#972)
+    - Fixed a crash when adding a generator with no fuel temperature selected
+    - Fixed a crash when clicking a compact dialog item with a library blueprint in hand
+    - Fixed that entity orientation was not preserved when adding a filter
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.22
+Date: 10. 11. 2026
+  Features:
+    - Implemented moving held district/factory/recipe using the up/down keys
+    - Added a 'put into combinator' button to top level products
+    - Enabled creating a factory by ingredient from District products
+  Changes:
+    - Added a warning when the Gaussian solver returns a negative machine amount, instead of silently accepting it (#935)
+    - Solver results are now cached per subfloor, improving performance when editing parts of a factory (#912)
+    - Re-added the button to select a District to the District list
+    - Removed special 'items' like power and heat from the compact view to save space
+  Bugfixes:
+    - Fixed a crash when opening the item picker dialog (#946)
+    - Fixed an issue where no factories are shown after an archived factory is automatically deleted
+    - Fixed that left-clicking the utility dialog combinator button omitted items already in inventory
+    - Fixed that some research productivity boni weren't picked up on
+    - Fixed that adding a factory while viewing the District overview would not exit it
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.21
+Date: 23. 10. 2026
+  Bugfixes:
+    - Fixed a crash when loading a save after a mod change removed items (#931) (Thanks GreenTech-Solutions!)
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.20
+Date: 22. 10. 2026
+  Features:
+    - Implemented input-based factory solving, allowing you to define ingredients to be consumed, in addition to standard products (#87) (Thanks vapopescu!)
+    - Added a toggle to highlight identical items on hover to the main interface (#583)
+    - Districts are now shown as a list above factories for quick switching between them (#498)
+    - Added Q to pipette to the item picker, and Alt-Click to open in Factoriopedia to the item and recipe pickers (#906)
+    - Top level products can now be toggled on or off (#907)
+    - Added a dropdown to the compact dialog for easy factory switching
+  Changes:
+    - Dropped the explicit byproduct categorization, as it doesn't make sense in the context of input-based solving (#843)
+    - Surface restrictions for mining, offshore pumps, and planting are now detected (#897) (Thanks vapopescu!)
+    - Changed main interface width and height preferences to be percentage-based
+    - Removed the ingredient satisfaction preference
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.19
+Date: 15. 10. 2026
+  Features:
+    - Item weights can now be configured manually when using the Simplex solver, providing control what the factory optimizes for (#866) (Thanks vapopescu!)
+  Changes:
+    - Recipes are no longer categorized as producing or consuming, as the sequential solver now determines their role dynamically (#911) (Thanks vapopescu!)
+    - Pasting no longer guards against irrelevant recipes
+    - Bumped the required Factorio version to 2.1.22
+  Bugfixes:
+    - Fixed crashes when loading a save caused by to breaking API changes in 2.1.22 (#923)
+    - Fixed a crash with a factory's first row being an unsolved subfloor (#913)
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.18
+Date: 02. 10. 2026
+  Bugfixes:
+    - Fixed that amounts on buttons and their tooltips sometimes didn't agree (#908)
+    - Fixed a crash when the Simplex solver runs in certain situations (#909)
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.17
+Date: 01. 10. 2026
+  Features:
+    - Added a setting to allow you to use distinct solvers for different floors when desired. As a consequence, solver configuration is now always done per floor, not globally per factory (#768) (Thanks vapopescu!)
+    - Added support for defining products by machine count to Simplex and Gaussian solvers (Thanks vapopescu!)
+  Changes:
+    - Rewrote the Gaussian solver to bring it in line with the other solvers. It now treats subfloors in isolation instead of internally combining everything onto a single one. This will break some setups and/or require reconfiguration. (#842) (Thanks vapopescu!)
+    - Added warnings to the Simplex solver, and improved warning presentation for the Gaussian solver (Thanks vapopescu!)
+  Bugfixes:
+    - Fixed an issue with the Simplex solver when a product has no producing line (#898) (Thanks vapopescu!)
+    - Fixed an issue with the Simplex solver scaling recipes wrong in certain situations (#901) (Thanks vapopescu!)
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.16
+Date: 22. 09. 2026
+  Features:
+    - Implemented support for selecting two item rate views at once (#807)
+    - Implemented defining desired products by machine amount instead of item rate, replacing limits defined on machines themselves (#93)
+  Changes:
+    - Added support for fuels being able to have multiple categories
+    - Bumped the required Factorio version to 2.1.20
+  Bugfixes:
+    - Fixed crash when exporting disabled subfloor (#894) (Thanks vapopescu!)
+    - Fixed research planning ignoring science ingredient durability
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.15
+Date: 16. 09. 2026
+  Features:
+    - The item picker can now hide unresearched items (#875)
+    - Special recipes like mining now show whether they are actually usable (#870)
+    - The utility dialog now offers a blueprint with basic factory metadata pre-filled (#808)
+  Changes:
+    - Disabled the rocket item rate view when no launch-capable rocket silo is available (#510)
+    - Made disabled recipes more obvious by giving them a red background (#883)
+    - Replaced beacon total config with a ratio relative to the machine amount, to enable future solver improvements (#850)
+    - Removed recipe percentage config, as it's incompatible with future solver improvements (#841)
+    - Removed the show floor items preference, making it always show items for the current floor
+    - Rejiggered the machine and beacon dialogs to position the 'Set default' buttons more intuitively
+  Bugfixes:
+    - Fixed a crash when trying to load an older save Pyanodon's save file after updating
+    - Fixed an issue where the simplex solver would not present a solution in some cases (#886) (Thanks vapopescu!)
+    - Fixed a crash when no cargo, fluid wagons, or pumps are available (#475)
+    - Fixed catalyst buttons in the compact dialogs not offering actions (#874)
+    - Fixed disabled subfloors showing their demand as ingredients with the sequential solver
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.14
+Date: 11. 09. 2026
+  Features:
+    - Added research planning, which can solve for the labs and science packs needed for a given SPM
+    - Added a 'Filter entity' action to items in the compact dialog, allowing easy filter configuration for inserters, loaders, splitters, drills, pumps, and asteroid collectors
+    - Added a 'Cut' action for recipes, beacons, modules, and top level products, accessed via Control + Right-click
+  Changes:
+    - Improved context menus to only show relevant actions, and explain why a certain action is unavailable (#635)
+    - Broke up the 'Put into cursor' action into vanilla 'Pipette' on the Q key and 'Put into combinator' on the C key (for items specifically). Changed the 'Delete' action keybind to 'Backspace'/'Delete'.
+    - Copying or cutting top level products now preserves their full configuration
+  Bugfixes:
+    - Fixed that disabled recipes with subfloors would still contribute (#865) (Thanks vapopescu!)
+    - Fixed a crash in the utility dialog when not using a player controller (#868) (Thanks vapopescu!)
+    - Fixed a crash in certain Pyanodons configurations (#859)
+    - Fixed that purposeful spoiling recipes didn't scale with chest quality
+
+---------------------------------------------------------------------------------------------------
+Version: 2.1.13
+Date: 28. 08. 2026
+  Features:
+    - Added full support for Pyanodons TURDs, meaning automated recipe/machine substitutions and applied machine effects. Requires Pyanodons Alien Life version 3.1.3 or later. (#610)
+  Changes:
+    - Changed recipe and district reordering to pick-up-and-move, same as factories
+    - Simplified pick-up-and-move behavior to only offer 'place below' buttons
+    - Adjusted the factory list UI, moving search to be toggled by a dedicated button
+    - Improved utility dialog handcrafting behavior: It can now 'craft all', takes the current queue into account, and presents a clearer UI (#337)
+    - The District location dropdown now sorts them alphabetically (#824)
+  Bugfixes:
+    - Fixed that the simplex solver ignored machine limits (#846) (Thanks vapopescu!)
+    - Fixed recipes tied to specific machines not sharing their internal categories (#854) (Thanks vapopescu!)
+    - Fixed that some items couldn't be pasted as factory products (Thanks vapopescu!)
+    - Fixed special products not being solved for with the Simplex solver (#856) (Thanks vapopescu!)
+    - Fixed a large number of recipe groups taking up all the space in the item picker (#851)
+    - Fixed rocket silo recipes sometimes showing incompatible silos as viable machines
+    - Fixed showing products whose only available recipe is self-recycling
+    - Fixed that beacons requiring no power still consumed electricity
+
+---------------------------------------------------------------------------------------------------
 Version: 2.1.12
 Date: 22. 08. 2026
   Changes:
@@ -2329,8 +2499,7 @@ Date: 13. 08. 2019
   Features:
     - Added a button to manually refresh the production table
   Changes:
-    - Vastly improved the performance of the item and recipe picker-dialogs (mostly relevant for heavily modded games)
-      Initial opening sped up fivefold, subsequent openings sped up twelvefold
+    - Vastly improved the performance of the item and recipe picker-dialogs (mostly relevant for heavily modded games). Initial opening sped up fivefold, subsequent openings sped up twelvefold
   Bugfixes:
     - Fixed bug where item/recipe categories overlapped sometimes
     - Fixed mining productivity not applying to mining with fluids
@@ -2458,8 +2627,7 @@ Version: 0.17.27
 Date: 06. 07. 2019
   Features:
     - Added support for modules and beacons! (might cause crashes)
-    - Added a tutorial mode, which informs you of all the possible interactions in the
-      tooltips of various buttons. You can toggle it in the tutorial-window
+    - Added a tutorial mode, which informs you of all the possible interactions in the tooltips of various buttons. You can toggle it in the tutorial-window
   Changes:
     - Changing the view (items/s, belts, etc) now applies to top-level-items too
     - Improved the tooltips in various places

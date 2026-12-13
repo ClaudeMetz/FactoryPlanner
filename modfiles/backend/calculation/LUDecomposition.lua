@@ -1,3 +1,5 @@
+local UPDATE_THRESHOLD = 1e5  -- Infinite norm threshold for a stable Forrest-Tomlin update
+
 ---@class LUDecomposition
 ---@field u_matrix number[][] `U*` permuted upper triangular matrix where `U = P U*`
 ---@field l_matrix number[][] `L` lower unit triangular matrix
@@ -12,9 +14,9 @@ LUDecomposition.__index = LUDecomposition
 ---@field index integer
 
 
----@param size integer
+---@param diagonal number[]
 ---@return LUDecomposition
-function LUDecomposition:init(size)
+function LUDecomposition:init(diagonal)
     ---@diagnostic disable-next-line: missing-fields
     local o = {
         u_matrix = {},
@@ -26,14 +28,14 @@ function LUDecomposition:init(size)
     setmetatable(o, self)
 
     -- Initialize the matrices and the permutation vectors
-    for k = 1, size do
+    for k = 1, #diagonal do
         o.p_vector[k] = k
         o.q_vector[k] = k
         o.u_matrix[k] = {}
         o.l_matrix[k] = {}
-        for j = 1, size do o.u_matrix[k][j] = 0 end
+        for j = 1, #diagonal do o.u_matrix[k][j] = 0 end
         for j = 1, k - 1 do o.l_matrix[k][j] = 0 end
-        o.u_matrix[k][k] = 1
+        o.u_matrix[k][k] = diagonal[k]
         o.l_matrix[k][k] = 1
     end
 
@@ -152,8 +154,8 @@ function LUDecomposition:update(vector, column)
 
     -- Check for stablility
     for i = index + 1, #self.u_matrix do
-        if t_vector[i] > MAGIC_NUMBERS.simplex_update_threshold or
-                t_vector[i] < -MAGIC_NUMBERS.simplex_update_threshold then
+        if t_vector[i] > UPDATE_THRESHOLD or
+                t_vector[i] < -UPDATE_THRESHOLD then
             return false
         end
     end

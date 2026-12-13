@@ -2,11 +2,41 @@
 
 local styles = data.raw["gui-style"].default
 
+data:extend{{
+    type = "font",
+    name = "fp_district_heading",
+    from = "default-semibold",
+    size = 16
+}}
+
+styles["fp_label_district_count"] = {
+    type = "label_style",
+    parent = "label",
+    font = "default-listbox",
+    font_color = {0.65, 0.65, 0.65},
+    parent_hovered_font_color = {0.35, 0.35, 0.35}
+}
+
 styles["fp_naked_frame"] = {
     type = "frame_style",
     parent = "frame",
     padding = 0,
     graphical_set = {}
+}
+
+-- Use the standard footer graphics without its fixed 36px height
+styles["fp_frame_subfooter"] = {
+    type = "frame_style",
+    parent = "frame",
+    graphical_set = styles["subfooter_frame"].graphical_set
+}
+
+styles["fp_label_solver"] = {
+    type = "label_style",
+    parent = "bold_label",
+    height = 36,
+    vertical_align = "center",
+    bottom_padding = 4
 }
 
 local function light_slots(size)
@@ -26,23 +56,6 @@ styles["fp_frame_light_slots"] = {
     type = "frame_style",
     parent = "fp_naked_frame",
     background_graphical_set = light_slots(40)
-}
-
--- normal slots table is called filter_slot_table
-
-styles["fp_frame_light_slots_small"] = {
-    type = "frame_style",
-    parent = "fp_naked_frame",
-    background_graphical_set = light_slots(36)
-}
-
-styles["fp_table_slots_small"] = {
-    type = "table_style",
-    parent = "slot_table",
-    wide_as_column_count = true,
-    column_widths = {
-        width = 36
-    }
 }
 
 styles["fp_frame_bordered_stretch"] = {
@@ -119,6 +132,21 @@ styles["fp_sprite-button_group_tab"] = {
     padding = 1
 }
 
+styles["fp_scroll-pane_group_tabs"] = {
+    type = "scroll_pane_style",
+    parent = "naked_scroll_pane",
+    background_graphical_set = deep_slot_background_tiling(71, 76),
+    scrollbars_go_outside = true,  -- so the tabs don't need to squish to make room
+    vertically_squashable = "off",  -- so the dialog can't collapse the tabs when it runs out of height
+    padding = 0
+}
+
+styles["fp_scroll-pane_group_tabs_scrolling"] = {
+    type = "scroll_pane_style",
+    parent = "fp_scroll-pane_group_tabs",
+    background_graphical_set = deep_slot_background_tiling(69, 76)
+}
+
 -- frame_action_button but correct
 styles["fp_button_frame"] = {
     type = "button_style",
@@ -126,18 +154,6 @@ styles["fp_button_frame"] = {
     selected_graphical_set = styles.frame_button.clicked_graphical_set,
     selected_hovered_graphical_set = styles.frame_button.hovered_graphical_set,
     selected_clicked_graphical_set = styles.frame_button.default_graphical_set,
-}
-
--- Text button in the style of icon tool buttons, for use in the title bar
-styles["fp_button_frame_tool"] = {
-    type = "button_style",
-    parent = "frame_button",
-    font = "heading-2",
-    default_font_color = {0.9, 0.9, 0.9},
-    minimal_width = 0,
-    height = 24,
-    right_padding = 8,
-    left_padding = 8
 }
 
 styles["fp_button_push"] = {
@@ -161,6 +177,15 @@ styles["fp_sprite-button_rounded_icon"] = {
     type = "button_style",
     parent = "fp_sprite-button_rounded_sprite",
     invert_colors_of_picture_when_disabled = true
+}
+
+styles["fp_sprite-button_item_box_action"] = {
+    type = "button_style",
+    parent = "tool_button",
+    size = 20,
+    padding = 2,
+    default_graphical_set = {},
+    disabled_graphical_set = {}
 }
 
 styles["fp_sprite-button_move"] = {
@@ -201,19 +226,62 @@ styles["fp_button_green"] = {
     left_click_sound = "__core__/sound/gui-green-confirm.ogg"
 }
 
--- Generate smaller versions of flib's slot buttons (size 36), plus a grayscale variant
-for _, color in pairs{"default", "grey", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"} do
-    styles["fflib_slot_button_" .. color .. "_small"] = {
-        type = "button_style",
-        parent = "fflib_slot_button_" .. color,
-        size = 36
-    }
+styles["fp_sprite-button_item_weight"] = {
+    type = "button_style",
+    parent = "fflib_slot_button_default",
+    font = "count-font",
+    horizontal_align = "right",
+    vertical_align = "bottom",
+    default_font_color = {1, 1, 1},
+    hovered_font_color = {1, 1, 1},
+    clicked_font_color = {1, 1, 1}
+}
 
-    styles["fflib_slot_button_" .. color .. "_grayscale_small"] = {
-        type = "button_style",
-        parent = "fflib_slot_button_" .. color .. "_small",
-        draw_grayscale_picture = true
+local slot_outline = {
+    filename = "__factoryplanner__/graphics/slot-outline.png",
+    position = {0, 0},
+    corner_size = 8,
+    scale = 0.5,
+    tint = {0.84, 0.84, 0.84}
+}
+
+local search_outline = table.deepcopy(slot_outline)
+search_outline.tint = {1, 0.82, 0.45}
+
+styles["fp_button_list"] = {
+    type = "button_style",
+    parent = "list_box_item",
+    height = 28,
+    top_padding = 0,
+    bottom_padding = 0,
+    left_padding = 4,
+    right_padding = 12,
+    horizontally_stretchable = "on",
+    horizontally_squashable = "on"
+}
+
+styles["fp_button_list_search_match"] = {
+    type = "button_style",
+    parent = "fp_button_list",
+    default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=search_outline},
+    selected_graphical_set = {
+        base = styles.button.selected_graphical_set.base,
+        shadow = styles.button.selected_graphical_set.shadow,
+        glow = search_outline
     }
+}
+
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+    local name = "fflib_slot_button_" .. color
+    for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
+        local outlined = {type="button_style", parent=name}
+        for _, state in ipairs{"default", "hovered", "clicked", "disabled"} do
+            local key = state .. "_graphical_set"
+            local graphics = styles[name][key]
+            outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=outline}
+        end
+        styles[name .. suffix] = outlined
+    end
 end
 
 styles["fflib_slot_button_disabled"] = {
@@ -224,18 +292,6 @@ styles["fflib_slot_button_disabled"] = {
     clicked_graphical_set = {},
     disabled_graphical_set = {},
     padding = 4
-}
-
-styles["fflib_slot_button_disabled_small"] = {
-    type = "button_style",
-    parent = "fflib_slot_button_disabled",
-    size = 36
-}
-
-styles["fflib_slot_button_disabled_grayscale_small"] = {
-    type = "button_style",
-    parent = "fflib_slot_button_disabled_small",
-    draw_grayscale_picture = true
 }
 
 

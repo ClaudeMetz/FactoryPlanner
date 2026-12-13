@@ -48,6 +48,19 @@ function _effects.merge(effect_tables)
     return effects
 end
 
+-- Merges without filling in the effects that none of the given tables contain
+---@param effect_tables IntegerModuleEffects[]
+---@return IntegerModuleEffects
+function _effects.sparse_merge(effect_tables)
+    local effects = {}
+    for _, effect_table in pairs(effect_tables) do
+        for name, effect in pairs(effect_table) do
+            effects[name] = (effects[name] or 0) + effect  -- doesn't create decimals
+        end
+    end
+    return effects
+end
+
 
 ---@param effect IntegerEffectValue
 ---@param bounds IntegerEffectValueRange
@@ -130,5 +143,21 @@ function _effects.format(module_effects, options)
     if #tooltip_lines > 1 then return tooltip_lines
     else return {"fp.none"} end
 end
+
+---@param force LuaForce
+---@param recipe_name string
+---@return IntegerEffectValue productivity_bonus
+function _effects.get_recipe_productivity(force, recipe_name)
+    local bonus = nil
+    if recipe_name == "custom-mining" then
+        bonus = force.mining_drill_productivity_bonus
+    elseif recipe_name == "custom-research" then
+        bonus = force.laboratory_productivity_bonus
+    else
+        bonus = force.recipes[recipe_name].productivity_bonus
+    end
+    return math.floor(bonus * MAGIC_NUMBERS.effect_precision + 1e-4)
+end
+
 
 return _effects

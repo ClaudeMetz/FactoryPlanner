@@ -1,7 +1,7 @@
 if helpers.stage ~= "runtime" then return {} end
 
 local unpackers = {
-    TLProduct = require("backend.data.TLProduct").unpack,
+    FactoryItem = require("backend.data.FactoryItem").unpack,
     Floor = require("backend.data.Floor").unpack,
     Line = require("backend.data.Line").unpack,
     Machine = require("backend.data.Machine").unpack,
@@ -12,8 +12,8 @@ local unpackers = {
 
 local _clipboard = {}
 
----@alias CopyableObject TLProduct | Floor | Line | Machine | Beacon | Module | Fuel | SimpleItem
----@alias CopyableObjectClass "TLProduct" | "Floor" | "Line" | "Machine" | "Beacon" | "Module" | "Fuel" | "SimpleItem"
+---@alias CopyableObject FactoryItem | Floor | Line | Machine | Beacon | Module | Fuel | SimpleItem
+---@alias CopyableObjectClass "FactoryItem" | "Floor" | "Line" | "Machine" | "Beacon" | "Module" | "Fuel" | "SimpleItem"
 ---@alias CopyableObjectParent Factory | Floor | Line | ModuleSet | Machine
 
 ---@class ClipboardEntry
@@ -24,7 +24,8 @@ local _clipboard = {}
 -- Copies the given object into the player's clipboard as a packed object
 ---@param player LuaPlayer
 ---@param object CopyableObject
-function _clipboard.copy(player, object)
+---@param cut boolean? Whether the object is about to be removed
+function _clipboard.copy(player, object, cut)
     local player_table = lib.globals.player_table(player)
     player_table.clipboard = {
         class = object.class,
@@ -32,7 +33,8 @@ function _clipboard.copy(player, object)
         parent = object.parent  -- just used for unpacking, will remain a reference even if deleted elsewhere
     }  ---@as ClipboardEntry
 
-    lib.cursor.create_flying_text(player, {"fp.copied_into_clipboard", {"fp.pu_" .. object.class:lower(), 1}})
+    local message = (cut) and "fp.cut_into_clipboard" or "fp.copied_into_clipboard"
+    lib.cursor.create_flying_text(player, {message, {"fp.pu_" .. object.class:lower(), 1}})
     lib.gui.run_refresh(player, "paste_button")
 end
 
@@ -55,6 +57,7 @@ function _clipboard.paste(player, target)
             clone:validate(player)
         else
             clone = lib.flib.shallow_copy(clip.packed_object)  ---@as SimpleItem
+            clone.proto = prototyper.util.validate_prototype_object(clone.proto, "type")  ---@as FPItemPrototype
         end
         local success, error = target:paste(clone, player)
 
@@ -62,7 +65,7 @@ function _clipboard.paste(player, target)
             local message = {"fp.pasted_from_clipboard", {"fp.pu_" .. clip.class--[[@as string]]:lower(), 1}}
             lib.cursor.create_flying_text(player, message--[[@as LocalisedString]])
 
-            solver.update(player)
+            solver.update(player, nil, true)  -- lines can be pasted in subfloors
             lib.gui.run_refresh(player, "production")
         else
             local object_lower = {"fp.pl_" .. clip.class--[[@as string]]:lower(), 1}
@@ -72,12 +75,11 @@ function _clipboard.paste(player, target)
                 lib.cursor.create_flying_text(player, {"fp.clipboard_incompatible_class", object_lower, target_lower})
             elseif error == "incompatible" then
                 lib.cursor.create_flying_text(player, {"fp.clipboard_incompatible", object_lower})
-            elseif error == "already_exists" then
-                lib.cursor.create_flying_text(player, {"fp.clipboard_already_exists", target_lower})
+            elseif error == "already_exists_as_product" or error == "already_exists_as_ingredient" then
+                local category = (error == "already_exists_as_product") and "product" or "ingredient"
+                lib.cursor.create_flying_text(player, {"fp.item_already_defined_" .. category})
             elseif error == "no_empty_slots" then
                 lib.cursor.create_flying_text(player, {"fp.clipboard_no_empty_slots"})
-            elseif error == "recipe_irrelevant" then
-                lib.cursor.create_flying_text(player, {"fp.clipboard_recipe_irrelevant"})
             elseif error == "temperature_not_set" then
                 lib.cursor.create_flying_text(player, {"fp.clipboard_temperature_not_set"})
             end
@@ -87,7 +89,7 @@ function _clipboard.paste(player, target)
 end
 
 ---@param player LuaPlayer
----@param dummy TLProduct | Line
+---@param dummy FactoryItem | Line
 ---@param parent Factory | Floor
 function _clipboard.dummy_paste(player, dummy, parent)
     ---@diagnostic disable-next-line: param-type-mismatch

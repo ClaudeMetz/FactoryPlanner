@@ -132,10 +132,10 @@ end
 ---@field player_index PlayerIndex
 ---@field trigger RefreshGUITrigger
 
----@alias RefreshGUITrigger "all" | "factory" | "production" | "title_bar" | "district_info" | "factory_list" | "districts_box" | "production_bar" | "item_boxes" | "production_box" | "production_table" | "compact_factory" | "paste_button"
+---@alias RefreshGUITrigger "all" | "factory" | "production" | "title_bar" | "district_list" | "factory_list" | "districts_box" | "production_bar" | "item_boxes" | "production_box" | "production_table" | "solver_bar" | "compact_factory" | "paste_button"
 
---- "factory" includes districts_box, production_bar, item_boxes, production_box, production_table
---- "production" includes item_boxes, production_box, production_table
+--- "factory" includes districts_box, production_bar, item_boxes, production_box, production_table, solver_bar
+--- "production" includes item_boxes, production_box, production_table, solver_bar
 ---@param player LuaPlayer
 ---@param trigger RefreshGUITrigger
 function _gui.run_refresh(player, trigger)
@@ -149,11 +149,31 @@ function _gui.run_refresh(player, trigger)
 end
 
 
+_gui.held_object_triggers = {
+    District = "districts_box",
+    Factory = "factory_list",
+    Floor = "production_table",
+    Line = "production_table"
+}
+
+-- Returns the object the player is currently holding, if the given list is the one displaying it
+---@param player LuaPlayer
+---@param trigger RefreshGUITrigger
+---@return Object? held_object
+function _gui.held_object(player, trigger)
+    local held_object = OBJECT_INDEX[lib.globals.ui_state(player).held_object_id]  ---@as Object?
+    return (held_object and _gui.held_object_triggers[held_object.class] == trigger) and held_object or nil
+end
+
+
 ---@param player LuaPlayer
 ---@return DisplayResolution
-function _gui.calculate_scaled_resolution(player)
+function _gui.get_layout_resolution(player)
     local resolution, scale = player.display_resolution, player.display_scale
-    return {width=math.ceil(resolution.width / scale), height=math.ceil(resolution.height / scale)}
+    return {
+        width = math.max(800, math.ceil(resolution.width / scale)),
+        height = math.max(450, math.ceil(resolution.height / scale))
+    }
 end
 
 ---@param textfield LuaGuiElement
@@ -164,6 +184,24 @@ function _gui.setup_numeric_textfield(textfield, decimal, negative)
     textfield.numeric = true
     textfield.allow_decimal = (decimal or false)
     textfield.allow_negative = (negative or false)
+end
+
+---@param player LuaPlayer
+function _gui.set_searchfield_state(player)
+    local player_table = lib.globals.player_table(player)
+    local ui_state = player_table.ui_state
+    local ready = player_table.translation_tables ~= nil
+
+    ---@param searchfield LuaGuiElement
+    local function update(searchfield)
+        if not searchfield then return end
+        searchfield.enabled = ready
+        searchfield.tooltip = ready and {"fp.searchfield_tt"} or
+            {"fp.warning_with_icon", {"fp.searchfield_not_ready_tt"}}
+    end
+
+    if ui_state.main_elements.title_bar then update(ui_state.main_elements.title_bar.search_textfield) end
+    if ui_state.modal_data then update(ui_state.modal_data.modal_elements.search_textfield) end
 end
 
 ---@param textfield LuaGuiElement
@@ -186,18 +224,6 @@ function _gui.reset_player(player)
 end
 
 
----@param satisfied_amount number
----@param actual_amount number
----@return LocalisedString satisfaction_line
----@return string percentage_string
-function _gui.calculate_satisfaction(satisfied_amount, actual_amount)
-    local satisfied_percentage = (satisfied_amount / actual_amount) * 100
-    local percentage_string = lib.format.number(satisfied_percentage, 3)
-    local satisfaction_line = {"", "\n", {"fp.bold_label", (percentage_string .. "%")}, " ", {"fp.satisfied"}}
-    return satisfaction_line, percentage_string
-end
-
-
 local expression_variables = {k=1000, K=1000, m=1000000, M=1000000, g=1000000000, G=1000000000}
 
 ---@param textfield LuaGuiElement
@@ -208,9 +234,10 @@ function _gui.parse_expression_field(textfield, positive)
     pcall(function() expression = helpers.evaluate_expression(textfield.text, expression_variables) end)
     ---@cast expression double?
 
-    if expression == nil then return nil
-    elseif positive and expression <= 0 then return nil
-    else return expression end
+    -- Avoid NaN, infinity, and negative values if requested
+    if expression == nil or expression ~= expression or math.abs(expression) == math.huge
+            or (positive and expression <= 0) then return nil end
+    return expression
 end
 
 ---@param textfield LuaGuiElement
@@ -218,7 +245,7 @@ end
 function _gui.update_expression_field(textfield, valid)
     textfield.style = (textfield.text ~= "" and not valid) and "invalid_value_textfield" or "textbox"
     -- This is stupid but styles work out that way
-    textfield.style--[[@as LuaStyle]].width = textfield.tags.width  ---@as int32
+    textfield.style--[[@as LuaStyle]].width = textfield.get_tag("width")  ---@as int32
 end
 
 ---@param textfield LuaGuiElement

@@ -151,11 +151,80 @@ function _util.format_recipe(recipe_proto, products, main_product, ingredients)
 end
 
 
+-- Sorts items the way the game lists them, which for research recipes is the order
+-- technology costs are shown in
+---@param items RecipeItem[]
+function _util.sort_by_item_order(items)
+    table.sort(items, function(a, b)
+        local order_a, order_b = prototypes.item[a.name].order, prototypes.item[b.name].order
+        if order_a ~= order_b then return order_a < order_b end
+        return a.name < b.name
+    end)
+end
+
+-- Kept in sync with time_label(), which badges the same duration onto the icons
+---@param ticks double
+---@return number|string value
+---@return LocalisedString unit
+function _util.research_time(ticks)
+    local seconds = ticks / 60
+    if seconds >= 120 then
+        local minutes = seconds / 60
+        if minutes % 1 == 0 then return minutes, {"fp.unit_minute"} end
+        if (minutes * 10) % 1 == 0 then return string.format("%.1f", minutes), {"fp.unit_minute"} end
+    end
+    return seconds, {"fp.unit_second"}
+end
+
+-- The cost a research recipe models, or nil if the technology isn't researched in a
+-- lab with science packs. Its key merges costs unless an amount above 1 differs,
+-- which is what would tell them apart once padded with 1s across a lab's inputs.
+---@param tech_proto LuaTechnologyPrototype
+---@return { key: string, ticks: double, suffix: string, amounts: table<string, uint> }?
+function _util.research_cost(tech_proto)
+    local ingredients = tech_proto.research_unit_ingredients
+    local ticks = tech_proto.research_unit_energy
+    if tech_proto.research_trigger ~= nil or #ingredients == 0 or ticks <= 0 then return nil end
+
+    local amounts, above_one = {}, {}
+    for _, ingredient in pairs(ingredients) do
+        amounts[ingredient.name] = ingredient.amount
+        if ingredient.amount ~= 1 then table.insert(above_one, ingredient.name) end
+    end
+
+    table.sort(above_one)
+    local suffix = ""
+    for _, pack_name in ipairs(above_one) do
+        suffix = suffix .. "-" .. pack_name .. "-" .. amounts[pack_name]
+    end
+    return {key = ticks .. suffix, ticks = ticks, suffix = suffix, amounts = amounts}
+end
+
 ---@param normal_quality_value number?
+---@param normal_multiplier number?
 ---@return number? base_value
-function _util.get_base_value(normal_quality_value)
+function _util.get_base_value(normal_quality_value, normal_multiplier)
     if normal_quality_value == nil then return nil end
-    return normal_quality_value / prototypes.quality["normal"].default_multiplier
+    return normal_quality_value / (normal_multiplier or prototypes.quality["normal"].default_multiplier)
+end
+
+---@param proto LuaEntityPrototype
+---@return uint16
+function _util.get_base_module_limit(proto)
+    local limit = proto.module_inventory_size or 0
+    local normal_quality = prototypes.quality.normal
+
+    if not proto.quality_affects_module_slots then
+        return limit
+    elseif proto.type == "mining-drill" then
+        return limit - normal_quality.mining_drill_module_slots_bonus
+    elseif proto.type == "lab" then
+        return limit - normal_quality.lab_module_slots_bonus
+    elseif proto.type == "beacon" then
+        return limit - normal_quality.beacon_module_slots_bonus
+    else  -- crafting machines
+        return limit - proto.module_slots_quality_bonus--[[@cast -nil]].normal
+    end
 end
 
 -- Items are still name-keyed at this point in generation, before the final conversion to id-keyed storage,
@@ -351,9 +420,9 @@ function _util.get_boiler_conversions(proto)
 
         if separate_pipe then
             output_proto = (output ~= nil and output.filter) or fluid_proto
-            goal_temperature = proto.target_temperature--[[@as double]]
+            goal_temperature = math.min(proto.target_temperature--[[@as double]], output_proto.max_temperature)
         else
-            goal_temperature = math.min(fluid_proto.max_temperature, input.maximum_temperature or math.huge)
+            goal_temperature = math.min(fluid_proto.max_temperature, proto.maximum_input_temperature or math.huge)
         end
 
         -- A goal not above the default temperature can't be achieved
@@ -362,9 +431,9 @@ function _util.get_boiler_conversions(proto)
         table.insert(conversions, {
             input = fluid_proto,
             output = output_proto,
-            minimum_temperature = math.max(input.minimum_temperature or -math.huge,
+            minimum_temperature = math.max(proto.minimum_input_temperature or -math.huge,
                 fluid_proto.default_temperature),
-            maximum_temperature = math.min(input.maximum_temperature or math.huge,
+            maximum_temperature = math.min(proto.maximum_input_temperature or math.huge,
                 fluid_proto.max_temperature, goal_temperature),
             goal_temperature = goal_temperature
         })
@@ -373,9 +442,11 @@ function _util.get_boiler_conversions(proto)
     if input.filter then
         add_conversion(input.filter)
     else  -- an unfiltered boiler takes in any fluid that can actually be put into it
-        for _, fluid_proto in pairs(prototypes.fluid) do
-            -- Parameters are blueprint placeholders, and hidden fluids aren't offered anywhere
-            if not fluid_proto.parameter and not fluid_proto.hidden then add_conversion(fluid_proto) end
+        -- Parameters are blueprint placeholders, and hidden fluids aren't offered anywhere
+        local fluid_filter = {{filter="hidden", invert=true},
+            {filter="is-parameter", invert=true, mode="and"}}
+        for _, fluid_proto in pairs(prototypes.get_fluid_filtered(fluid_filter)) do
+            add_conversion(fluid_proto)
         end
     end
 
@@ -429,22 +500,22 @@ function _util.recipe_tooltip(recipe)
 
     if recipe.energy ~= nil then
         local energy_line = {"fp.recipe_crafting_time", recipe.energy}
-        current_table, next_index = lib.build_localised_string(energy_line, current_table, next_index)
+        current_table, next_index = lib.format.build_localised_string(energy_line, current_table, next_index)
     end
 
     local item_protos = storage.prototypes.items
     for _, item_type in ipairs{"ingredients", "products"} do
         local locale_key = (item_type == "ingredients") and "fp.pu_ingredient" or "fp.pu_product"
         local header_line = {"fp.recipe_header", {locale_key, 2}}
-        current_table, next_index = lib.build_localised_string(header_line, current_table, next_index)
+        current_table, next_index = lib.format.build_localised_string(header_line, current_table, next_index)
         if not next(recipe[item_type]) then
-            current_table, next_index = lib.build_localised_string({"fp.recipe_none"}, current_table, next_index)
+            current_table, next_index = lib.format.build_localised_string({"fp.recipe_none"}, current_table, next_index)
         else
             local items = recipe[item_type]
             for _, item in ipairs(items) do
                 local proto = item_protos[item.type].members[item.name]
                 local item_line = {"fp.recipe_item", proto.sprite, item.amount, proto.localised_name}
-                current_table, next_index = lib.build_localised_string(item_line, current_table, next_index)
+                current_table, next_index = lib.format.build_localised_string(item_line, current_table, next_index)
             end
         end
     end
@@ -458,8 +529,8 @@ end
 ---@field order string
 ---@field valid boolean
 
--- Generates a table imitating LuaGroup to avoid lua-cpp bridging
----@param group LuaGroup | ItemGroup
+-- Generates a table imitating the group to avoid lua-cpp bridging
+---@param group LuaItemGroup | LuaItemSubGroup | ItemGroup
 ---@return ItemGroup group_table
 function _util.generate_group_table(group)
     return {name=group.name, localised_name=group.localised_name, order=group.order, valid=true}
@@ -489,6 +560,31 @@ function _util.add_entity_groups(proto, entity_name)
     end
 end
 
+---@param proto FPRecipePrototype | FPMachinePrototype
+---@param conditions SurfaceCondition[]?
+function _util.compile_surface_conditions(proto, conditions)
+    if not next(proto.compatible_locations) then
+        for _, location in pairs(storage.prototypes.locations) do
+            local properties = location.surface_properties
+            -- No surface properties or conditions means that the location/recipe/machine prototype is universal
+            if not properties or not conditions then
+                proto.compatible_locations[location.name] = true
+                goto continue
+            end
+
+            for _, condition in pairs(conditions) do
+                local property = properties[condition.property]
+                if property and (property < condition.min or property > condition.max) then
+                    proto.compatible_locations[location.name] = false
+                    goto continue
+                end
+            end
+
+            proto.compatible_locations[location.name] = true
+            ::continue::
+        end
+    end
+end
 
 ---@param text LocalisedString
 ---@param color Color

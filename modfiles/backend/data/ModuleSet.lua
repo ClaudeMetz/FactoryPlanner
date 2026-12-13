@@ -37,6 +37,15 @@ function ModuleSet:index()
     for module in self:iterator() do module:index() end
 end
 
+---@param visit SearchVisitor
+---@return boolean
+function ModuleSet:visit_searchable(visit)
+    for module in self:iterator() do
+        if visit("module", module.proto.name) then return true end
+    end
+    return false
+end
+
 
 ---@param module Module
 ---@param relative_object Module?

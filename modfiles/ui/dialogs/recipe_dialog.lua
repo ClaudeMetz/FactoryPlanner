@@ -1,5 +1,7 @@
 local Line = require("backend.data.Line")
 
+local RECIPES_PER_ROW = 6
+
 ---@class RecipeDialogModalData: ModalData
 ---@field recipe_id ObjectID?
 ---@field fuel_id ObjectID?
@@ -20,53 +22,8 @@ local Line = require("backend.data.Line")
 ---@alias RecipeDialogFilters {disabled: boolean, hidden: boolean}
 
 -- ** LOCAL UTIL **
----@param items (Ingredient | FormattedProduct)[]
----@param type string
----@param name string
----@return number? amount
-local function peer_amount(items, type, name)
-    for _, item in pairs(items) do
-        if item.type == type and item.name == name then return item.amount end
-    end
-    return nil
-end
-
----@param recipe FPRecipePrototype
----@param proto FPItemPrototype
----@param production_type RecipeProductionType
----@return boolean
-local function recipe_nets_item(recipe, proto, production_type)
-    -- Products carry their temperature in their name, ingredients are keyed by the base fluid
-    local ingredient_name = proto.base_name or proto.name
-    local ingredient_amount = peer_amount(recipe.ingredients, proto.type, ingredient_name)
-    local product_amount = peer_amount(recipe.products, proto.type, proto.name)
-
-    if production_type == "consume" then
-        -- Consuming pins the ingredient to the temperature of the item in question, unlike
-        -- producing, so a product at that same temperature is certain to cancel it out
-        if ingredient_amount == nil then return false end
-        return (product_amount == nil) or (ingredient_amount > product_amount)
-
-    else  -- production_type == "produce"
-        if product_amount == nil then return false end
-        if ingredient_amount == nil or product_amount > ingredient_amount then return true end
-
-        -- The ingredient only cancels the product out when set to its temperature, so the recipe is
-        -- still worth offering as long as there is any other temperature to pick instead
-        for _, ingredient in pairs(recipe.ingredients) do
-            if ingredient.type == "fluid" and ingredient.name == ingredient_name then
-                local temperature_data = lib.temperature.generate_data(ingredient--[[@as Ingredient.fluid]])
-                for _, value in pairs(temperature_data.applicable_values) do
-                    if value ~= proto.temperature then return true end
-                end
-            end
-        end
-        return false
-    end
-end
-
 -- Serves the dual-purpose of determining the appropriate settings for the recipe picker filter
--- and finding any recipes that produce the given prototype
+-- and finding recipes for the requested production or consumption
 ---@param player any
 ---@param modal_data any
 ---@param proto any
@@ -81,6 +38,7 @@ local function match_recipes(player, modal_data, proto)
     local relevant_recipes = {}
     local user_disabled_recipe = false
     local counts = {disabled = 0, hidden = 0, disabled_hidden = 0}
+    local unlock_cache = {}  ---@type PrototypeUnlockCache
 
     local map = RECIPE_MAPS[modal_data.production_type][proto.category_id][proto.id]
 
@@ -89,19 +47,14 @@ local function match_recipes(player, modal_data, proto)
             local recipe = prototyper.util.find("recipes", recipe_id, nil)  ---@as FPRecipePrototype
             local force_recipe = force_recipes[recipe.name]
 
-            -- Make sure the recipe actually is a net producer/consumer of the item
-            -- Fluid ingredient temperature configuration influences this
-            if not recipe_nets_item(recipe, proto, modal_data.production_type) then
-                goto skip_recipe
-            end
-
             if recipe.custom then
-                -- These are always enabled and non-hidden, so no need to tally them
-                table.insert(relevant_recipes, {proto=recipe, enabled=true})
+                local recipe_enabled = lib.availability.is_recipe_unlocked(force, recipe, unlock_cache)
+                table.insert(relevant_recipes, {proto=recipe, enabled=recipe_enabled})
+                if not recipe_enabled then counts.disabled = counts.disabled + 1 end
 
             elseif force_recipe ~= nil then  -- only add recipes that exist on the current force
-                local recipe_enabled, recipe_hidden = force_recipe.enabled, recipe.hidden
-                local recipe_should_show, overwrite = lib.is_recipe_available(force, recipe)
+                local recipe_enabled, recipe_hidden = lib.availability.is_recipe_unlocked(force, recipe), recipe.hidden
+                local recipe_should_show, overwrite = lib.availability.is_recipe_available(force, recipe)
 
                 if overwrite == nil then  -- user preferences don't apply to overwritten recipes
                     local user_disabled = (preferences.ignore_barreling_recipes and recipe.barreling)
@@ -121,8 +74,6 @@ local function match_recipes(player, modal_data, proto)
                     elseif recipe_hidden then counts.hidden = counts.hidden + 1 end
                 end
             end
-
-            ::skip_recipe::
         end
     end
 
@@ -152,21 +103,22 @@ local function match_recipes(player, modal_data, proto)
     end
 end
 
--- Tries to add the given recipe to the current floor, then exiting the modal dialog
+-- Adds below the selected row in its own floor, or appends to the current floor
 ---@param player LuaPlayer
 ---@param recipe_id integer
 ---@param modal_data RecipeDialogModalData
+---@return boolean success
 local function attempt_adding_line(player, recipe_id, modal_data)
     local recipe_proto = prototyper.util.find("recipes", recipe_id, nil)  ---@as FPRecipePrototype
-    local line = Line.init(recipe_proto, modal_data.production_type)
-    local recipe_name = recipe_proto.localised_name
+    local line = Line.init(recipe_proto)
 
     -- If finding a machine fails, this line is invalid
     if line:change_machine_to_default(player) == false then
-        lib.messages.raise(player, "error", {"fp.error_no_compatible_machine", recipe_name}, 1)
+        lib.cursor.create_flying_text(player, {"fp.error_no_compatible_machine", recipe_proto.localised_name})
+        return false
     else
-        local floor = lib.context.get(player, "Floor")  ---@as Floor
         local relative_object = OBJECT_INDEX[modal_data.add_after_line_id--[[@cast -nil]]]  ---@as LineObject?
+        local floor = (relative_object and relative_object.parent or lib.context.get(player, "Floor"))  ---@as Floor
         floor:insert(line, relative_object, "next")  -- if not relative, insert uses last line
 
         local requested_proto = nil
@@ -197,40 +149,39 @@ local function attempt_adding_line(player, recipe_id, modal_data)
             end
         end
 
-        -- Set ingredient temperature to match byproduct recipe
+        -- Set the consuming recipe's ingredient temperature to match the selected output
         if modal_data.production_type == "consume" and requested_proto.temperature then
             line.recipe:set_temperature(requested_proto.base_name--[[@as string]], requested_proto.temperature)
         end
 
-        if not line:is_temperature_fully_configured() then
-            lib.messages.raise(player, "warning", {"fp.warning_temperature_not_configured", recipe_name}, 1)
-        end
-
-        if not (recipe_proto.custom or player.force--[[@as LuaForce]].recipes[recipe_proto.name].enabled) then
-            lib.messages.raise(player, "warning", {"fp.warning_recipe_disabled", recipe_name}, 1)
-        end
-
-        if not line:get_surface_compatibility().overall then
-            lib.messages.raise(player, "warning", {"fp.warning_surface_not_compatible", recipe_name}, 1)
+        -- Expanded rows can change a floor below the current view
+        local changed_floor = floor  ---@type Floor | Factory
+        while changed_floor.class == "Floor" do
+            changed_floor = changed_floor.parent  ---@as Floor | Factory
         end
 
         solver.update(player)
         lib.gui.run_refresh(player, "production")
+        return true
     end
 end
 
 ---@param player LuaPlayer
 ---@param tags PickRecipeTags
----@param event EventData.on_gui_click
-local function handle_recipe_click(player, tags, event)
-    if event.shift then
+---@param action string
+local function handle_recipe_click(player, tags, action)
+    if action == "factoriopedia" or action == "prototype_explorer" then
+        local recipe_proto = prototyper.util.find("recipes", tags.recipe_proto_id, nil)  ---@as FPRecipePrototype
+        lib.open_prototype_gui(player, recipe_proto, action)
+    elseif action == "technology" then
         local recipe_proto = prototyper.util.find("recipes", tags.recipe_proto_id, nil)  ---@as FPRecipePrototype
         if not recipe_proto.enabling_technologies then return end
         player.open_technology_gui(recipe_proto.enabling_technologies[1])
     else
         local modal_data = lib.globals.modal_data(player)  ---@as RecipeDialogModalData
-        attempt_adding_line(player, tags.recipe_proto_id, modal_data)
-        lib.gui.close_dialog(player, "cancel")
+        if attempt_adding_line(player, tags.recipe_proto_id, modal_data) then
+            lib.gui.close_dialog(player, "cancel")
+        end
     end
 end
 
@@ -240,6 +191,8 @@ local function create_filter_box(modal_data)
     local content_frame =  modal_data.modal_elements.content_frame
     local bordered_frame = content_frame.add{type="frame", direction="vertical", style="fp_frame_bordered_stretch"}
     bordered_frame.style.left_padding = 12
+    -- Keep the recipe group width when all groups are hidden or no recipes match the temperature
+    bordered_frame.style.minimal_width = RECIPES_PER_ROW * 40 + 64 + 16 + 8 + 16 + 8
 
     local table_filters = bordered_frame.add{type="table", column_count=2}
     table_filters.style.horizontal_spacing = 16
@@ -301,8 +254,8 @@ local function create_recipe_group_box(modal_data, relevant_group)
 
     flow_group.add{type="empty-widget", style="fflib_horizontal_pusher"}
     local frame_recipes = flow_group.add{type="frame", direction="horizontal", style="fp_frame_light_slots"}
-    frame_recipes.style.width = MAGIC_NUMBERS.recipes_per_row * 40
-    local table_recipes = frame_recipes.add{type="table", column_count=MAGIC_NUMBERS.recipes_per_row,
+    frame_recipes.style.width = RECIPES_PER_ROW * 40
+    local table_recipes = frame_recipes.add{type="table", column_count=RECIPES_PER_ROW,
         style="slot_table"}
 
     for _, recipe in pairs(relevant_group.recipes) do
@@ -310,12 +263,13 @@ local function create_recipe_group_box(modal_data, relevant_group)
         local recipe_name = recipe_proto.name
 
         local style = "fflib_slot_button_green"
-        if not recipe.enabled then style = "fflib_slot_button_yellow"
+        if not recipe.enabled then style = "fflib_slot_button_red"
         elseif recipe_proto.hidden then style = "fflib_slot_button_default" end
 
         ---@class PickRecipeTags
         ---@field recipe_proto_id integer
-        local button_tags = {mod="fp", on_gui_click="pick_recipe", recipe_proto_id=recipe_proto.id}
+        local button_tags = {mod="fp", on_gui_click="pick_recipe", recipe_proto_id=recipe_proto.id,
+            flags={factoriopedia=(lib.get_factoriopedia_proto(recipe_proto) ~= nil)}}
         local button_recipe = nil
 
         local tooltip = {""}
@@ -327,19 +281,34 @@ local function create_recipe_group_box(modal_data, relevant_group)
         end
 
         button_recipe = table_recipes.add{type="sprite-button", tags=button_tags, style=style,
-            sprite=recipe_proto.sprite, tooltip=tooltip, mouse_button_filter={"left"}}
+            sprite=recipe_proto.sprite, tooltip=tooltip,
+            mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
         if not recipe_proto.custom then button_recipe.elem_tooltip = {type="recipe", name=recipe_name} end
 
-        -- Figure out the translated name here so search doesn't have to repeat the work for every character
         local translations = modal_data.translations
-        local translated_name = (translations) and translations["recipe"][recipe_name] or nil
-        translated_name = (translated_name) and helpers.multilingual_to_lower(translated_name) or recipe_name
+        local translated_name = (translations) and translations["recipe"][recipe_name] or recipe_name
         recipe_buttons[{name=recipe_name, translated_name=translated_name, hidden=recipe_proto.hidden}] = button_recipe
     end
 end
 
 ---@alias RecipeDialogGroups table<string, RecipeDialogGroup>
 ---@alias RecipeDialogGroup {proto: ItemGroup, recipes: table<string, RelevantRecipe>}
+
+---@param modal_data RecipeDialogModalData
+local function resize_recipe_dialog(modal_data)
+    local added_scroll_pane_height = 0
+    for _, group in ipairs(modal_data.modal_elements.groups) do
+        local button_table_height = math.ceil(table_size(group.recipe_buttons) / RECIPES_PER_ROW) * 40
+        local additional_height = math.max(88, button_table_height + 24) + 4
+        added_scroll_pane_height = added_scroll_pane_height + additional_height
+    end
+
+    added_scroll_pane_height = math.max(added_scroll_pane_height, 42)  -- set minimum when no recipe matches
+    local base_scroll_pane_height = (modal_data.temperature) and (64+24)+70 or 64+24
+    local desired_scroll_pane_height = base_scroll_pane_height + added_scroll_pane_height
+    local bounded_scroll_pane_height = math.min(desired_scroll_pane_height, modal_data.dialog_maximal_height - 80)
+    modal_data.modal_elements.content_frame.style.height = bounded_scroll_pane_height
+end
 
 ---@param modal_data RecipeDialogModalData
 local function build_dialog_structure(modal_data)
@@ -369,6 +338,8 @@ local function build_dialog_structure(modal_data)
         -- Only actually create this group if it contains any relevant recipes
         if relevant_group ~= nil then create_recipe_group_box(modal_data, relevant_group) end
     end
+
+    resize_recipe_dialog(modal_data)
 end
 
 ---@param player LuaPlayer
@@ -377,7 +348,7 @@ local function apply_recipe_filter(player, search_term)
     local modal_data = lib.globals.modal_data(player)  ---@as RecipeDialogModalData
     local disabled, hidden = modal_data.filters.disabled, modal_data.filters.hidden
 
-    local any_recipe_visible, added_scroll_pane_height = false, 0
+    local any_recipe_visible = false
     for _, group in ipairs(modal_data.modal_elements.groups) do
         local group_data = modal_data.recipe_groups[group.name]
         local any_group_recipe_visible = false
@@ -396,19 +367,9 @@ local function apply_recipe_filter(player, search_term)
 
         group.frame.visible = any_group_recipe_visible
         any_recipe_visible = any_recipe_visible or any_group_recipe_visible
-
-        local button_table_height = math.ceil(table_size(group.recipe_buttons) / MAGIC_NUMBERS.recipes_per_row) * 40
-        local additional_height = math.max(88, button_table_height + 24) + 4
-        added_scroll_pane_height = added_scroll_pane_height + additional_height
     end
 
     modal_data.modal_elements.warning_label.visible = not any_recipe_visible
-
-    added_scroll_pane_height = math.max(added_scroll_pane_height, 42)  -- set minimum when no recipe matches
-    local base_scroll_pane_height = (modal_data.temperature) and (64+24)+70 or 64+24
-    local desired_scroll_pane_height = base_scroll_pane_height + added_scroll_pane_height
-    local bounded_scroll_pane_height = math.min(desired_scroll_pane_height, modal_data.dialog_maximal_height - 80)
-    modal_data.modal_elements.content_frame.style.height = bounded_scroll_pane_height
 end
 
 
@@ -453,7 +414,7 @@ local function recipe_early_abort_check(player, modal_data)
     local relevant_recipes, error, filters = match_recipes(player, modal_data, proto)
 
     if error ~= nil then
-        lib.messages.raise(player, "error", error, 1)
+        lib.cursor.create_flying_text(player, error)
         return true  -- signal that the dialog does not need to actually be opened
 
     else  ---@cast relevant_recipes -nil
@@ -492,7 +453,7 @@ local function open_recipe_dialog(player, modal_data)
         apply_temperature(player, modal_data.applicable_values[1]--[[@as -nil]])
     end
 
-    modal_data.translations = lib.globals.player_table(player).translation_tables
+    modal_data.translations = lib.globals.player_table(player).search_translations
     build_dialog_structure(modal_data)
     modal_dialog.run_search(player)
     modal_data.modal_elements.search_textfield.focus()
@@ -506,6 +467,12 @@ listeners.gui = {
         {
             name = "pick_recipe",
             timeout = 20,
+            actions_table = {
+                select = {shortcut="left"},
+                technology = {shortcut="shift-left"},
+                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
+                prototype_explorer = {show=lib.actions.show_prototype_explorer}
+            },
             handler = handle_recipe_click
         },
         {
@@ -537,7 +504,8 @@ listeners.dialog = {
             caption = {"", {"fp.add"}, " ", {"fp.pl_recipe", 1}},
             subheader_text = {"fp.recipe_instruction", {"fp." .. modal_data.production_type},
                 product_proto--[[@as FPItemPrototype]].localised_name},
-            search_handler_name = "apply_recipe_filter"
+            search_handler_name = "apply_recipe_filter",
+            resize_handler_name = "resize_recipe_dialog"
         }  ---@as ModalDialogSettings
     end,
     early_abort_check = recipe_early_abort_check,
@@ -545,7 +513,8 @@ listeners.dialog = {
 }
 
 listeners.global = {
-    apply_recipe_filter = apply_recipe_filter
+    apply_recipe_filter = apply_recipe_filter,
+    resize_recipe_dialog = resize_recipe_dialog
 }
 
 return { listeners }
