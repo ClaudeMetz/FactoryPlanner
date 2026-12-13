@@ -273,9 +273,21 @@ local slot_outline = {
 local search_outline = table.deepcopy(slot_outline)
 search_outline.tint = {1, 0.82, 0.45}
 
-styles["fp_button_factory_search_match"] = {
+styles["fp_button_list"] = {
     type = "button_style",
     parent = "list_box_item",
+    height = 28,
+    top_padding = 0,
+    bottom_padding = 0,
+    left_padding = 4,
+    right_padding = 12,
+    horizontally_stretchable = "on",
+    horizontally_squashable = "on"
+}
+
+styles["fp_button_list_search_match"] = {
+    type = "button_style",
+    parent = "fp_button_list",
     default_graphical_set = {base=styles.list_box_item.default_graphical_set, glow=search_outline},
     selected_graphical_set = {
         base = styles.button.selected_graphical_set.base,

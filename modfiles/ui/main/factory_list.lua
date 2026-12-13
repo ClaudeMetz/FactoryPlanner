@@ -190,7 +190,6 @@ local function refresh_factory_list(player)
         local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
         local passed_held = false
         local filter = {archived = archived}  ---@type ObjectFilter
-        local button_width = 20
         local search_term = main_elements.title_bar.search_term
         local translations = player_table.translation_tables
         local matches = search_term and translations and lib.search.matcher(search_term, translations) or nil
@@ -200,6 +199,7 @@ local function refresh_factory_list(player)
             local selected = (selected_factory.id == factory.id)
 
             local button_flow = listbox.add{type="flow", direction="horizontal", tags={factory_id=factory.id}}
+            button_flow.style.width = MAGIC_NUMBERS.list_width
             button_flow.style.horizontal_spacing = 0
             if selected then factory_list_elements.selected_row = button_flow end
 
@@ -228,7 +228,7 @@ local function refresh_factory_list(player)
                 move_button.style.padding = 0
             end
 
-            move_button.style.size = {button_width, 28}
+            move_button.style.size = {20, 28}
 
             local flags = {valid=factory.valid, archived=factory.archived}
             ---@class ActOnFactoryTags
@@ -239,11 +239,9 @@ local function refresh_factory_list(player)
             local caption, tooltip = factory:tostring(attach_factory_products, false)
             local matches_search = search_term and (helpers.multilingual_to_lower(factory.name):find(search_term, 1, true)
                 or (matches and factory.valid and factory:visit_searchable(matches)))
-            local style = matches_search and "fp_button_factory_search_match" or "list_box_item"
+            local style = matches_search and "fp_button_list_search_match" or "fp_button_list"
             local factory_button = button_flow.add{type="button", tags=tags, caption=caption, toggled=selected,
                 style=style, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
-            factory_button.style.padding = {0, 12, 0, 4}
-            factory_button.style.width = MAGIC_NUMBERS.list_width - button_width
             tooltips.factory_list[factory_button.index] = tooltip
         end
     end
