@@ -285,10 +285,8 @@ local function create_recipe_group_box(modal_data, relevant_group)
             mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
         if not recipe_proto.custom then button_recipe.elem_tooltip = {type="recipe", name=recipe_name} end
 
-        -- Figure out the translated name here so search doesn't have to repeat the work for every character
         local translations = modal_data.translations
-        local translated_name = (translations) and translations["recipe"][recipe_name] or nil
-        translated_name = (translated_name) and helpers.multilingual_to_lower(translated_name) or recipe_name
+        local translated_name = (translations) and translations["recipe"][recipe_name] or recipe_name
         recipe_buttons[{name=recipe_name, translated_name=translated_name, hidden=recipe_proto.hidden}] = button_recipe
     end
 end
@@ -455,7 +453,7 @@ local function open_recipe_dialog(player, modal_data)
         apply_temperature(player, modal_data.applicable_values[1]--[[@as -nil]])
     end
 
-    modal_data.translations = lib.globals.player_table(player).translation_tables
+    modal_data.translations = lib.globals.player_table(player).search_translations
     build_dialog_structure(modal_data)
     modal_dialog.run_search(player)
     modal_data.modal_elements.search_textfield.focus()

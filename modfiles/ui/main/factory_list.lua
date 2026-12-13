@@ -189,9 +189,10 @@ local function refresh_factory_list(player)
         local attach_factory_products = player_table.preferences.attach_factory_products
         local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
         local passed_held = false
-        local filter = {archived = archived}  ---@type ObjectFilter
-        local matches = lib.search.factory_matcher(main_elements.title_bar.search_term, player_table.translation_tables)
+        local search_term = main_elements.title_bar.search_term
+        local matches = lib.search.factory_matcher(search_term, player_table.search_translations)
 
+        local filter = {archived = archived}  ---@type ObjectFilter
         for factory in selected_factory.parent:iterator(filter) do
             if factory == held_factory then passed_held = true end
             local selected = (selected_factory.id == factory.id)

@@ -12,7 +12,7 @@ function _search.matcher(term, translations)
 
         local dictionary = translations[category]
         local label = dictionary and dictionary[name]
-        return label ~= nil and helpers.multilingual_to_lower(label):find(term, 1, true) ~= nil
+        return label ~= nil and label:find(term, 1, true) ~= nil
     end
 end
 

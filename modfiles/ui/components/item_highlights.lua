@@ -151,7 +151,7 @@ end
 function item_highlights.apply_search(player, context)
     local player_table = lib.globals.player_table(player)
     local search_term = player_table.ui_state.main_elements.title_bar.search_term
-    local translations = player_table.translation_tables
+    local translations = player_table.search_translations
     local matches = search_term and translations and lib.search.matcher(search_term, translations) or nil
 
     for panel in pairs(searchable_contexts) do

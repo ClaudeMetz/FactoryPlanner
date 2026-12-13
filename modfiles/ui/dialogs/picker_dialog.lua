@@ -74,7 +74,7 @@ local function add_item_picker(parent_flow, player, selected_group_name)
     local player_table = lib.globals.player_table(player)
     local modal_data = player_table.ui_state.modal_data  ---@as PickerDialogModalData
     local modal_elements = modal_data.modal_elements
-    local translations = player_table.translation_tables
+    local translations = player_table.search_translations
     -- Share prototype queries across items and custom recipes; buttons retain the results for this dialog
     local unlock_cache = {}  ---@type PrototypeUnlockCache
     local force = player.force  ---@as LuaForce
@@ -223,9 +223,7 @@ local function add_item_picker(parent_flow, player, selected_group_name)
             mouse_button_filter={DEVELOPER_MODE and "left-and-right" or "left"}}
         button_item.tooltip = tooltip
 
-        -- Figure out the translated name here so search doesn't have to repeat the work for every character
-        local translated_name = (translations) and translations[item_proto.type][item_name] or nil
-        translated_name = (translated_name) and helpers.multilingual_to_lower(translated_name) or item_name
+        local translated_name = (translations) and translations[item_proto.type][item_name] or item_name
 
         ---@class SubgroupKey
         ---@field name string

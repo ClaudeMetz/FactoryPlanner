@@ -88,7 +88,8 @@ local function refresh_district_list(player)
     local row_width = MAGIC_NUMBERS.list_width - 24  -- frame padding
     if district_count > MAX_DISTRICT_ROWS then row_width = row_width - SCROLLBAR_WIDTH end
     local held_factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
-    local matches = lib.search.factory_matcher(ui_state.main_elements.title_bar.search_term, player_table.translation_tables)
+    local search_term = ui_state.main_elements.title_bar.search_term
+    local matches = lib.search.factory_matcher(search_term, player_table.search_translations)
     for district in realm:iterator() do
         local active_count, matched = 0, false
         for factory in district:iterator({archived=false}) do
