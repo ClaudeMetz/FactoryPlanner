@@ -142,6 +142,12 @@ local function add_checkmark_button(parent_flow, line, relevant_line)
     checkbox.style.left_margin = 8
 end
 
+---@param line Line
+---@return number
+local function sprite_opacity(line)
+    return line.done and 0.5 or 1
+end
+
 ---@param parent_flow LuaGuiElement
 ---@param line LineObject
 ---@param relevant_line Line
@@ -155,12 +161,14 @@ local function add_recipe_button(parent_flow, line, relevant_line, metadata)
     local style = (flags.subfloor) and "fflib_slot_button_blue" or "fflib_slot_button_default"
 
     local note = ""  ---@type LocalisedString
+    local opacity = sprite_opacity(relevant_line)
     if relevant_line.done then
         if flags.subfloor and line--[[@as Floor]]:any_lines_not_marked_done() then
             style = "fflib_slot_button_orange"
+            opacity = 1
             note = {"fp.lines_not_marked_done"}
         else
-            style = "fflib_slot_button_default_grayscale"
+            style = "fflib_slot_button_default"
         end
     end
 
@@ -173,7 +181,7 @@ local function add_recipe_button(parent_flow, line, relevant_line, metadata)
     local tags = {mod="fp", on_gui_click="act_on_compact_recipe", line_id=line.id, on_gui_hover="set_tooltip",
         context="compact_dialog", flags=flags}
     local button = parent_flow.add{type="sprite-button", tags=tags, sprite=recipe_proto.sprite, style=style,
-        mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+        opacity=opacity, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
     metadata.tooltips[button.index] = tooltip
 end
 
@@ -188,14 +196,14 @@ local function add_modules_flow(parent_flow, line, module_set, metadata)
             or {"fp.tt_title_with_note", module.proto.localised_name, quality_proto.rich_text}
         local number_line = {"", "\n", module.amount, " ", {"fp.pl_module", module.amount}}
         local tooltip = {"", title_line, number_line}
-        local style = (line.done) and "fflib_slot_button_default_grayscale" or "fflib_slot_button_default"
 
         ---@class ActOnCompactModuleTags
         ---@field module_id ObjectID
         ---@field context "compact_dialog"
         local tags = {mod="fp", on_gui_click="act_on_compact_module", module_id=module.id,
             on_gui_hover="set_tooltip", context="compact_dialog"}
-        local button = parent_flow.add{type="sprite-button", tags=tags, sprite=module.proto.sprite, style=style,
+        local button = parent_flow.add{type="sprite-button", tags=tags, sprite=module.proto.sprite,
+            style="fflib_slot_button_default", opacity=sprite_opacity(line),
             quality=quality_proto.name, number=module.amount, mouse_button_filter={"left-and-right"},
             raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
@@ -221,7 +229,7 @@ local function add_machine_flow(parent_flow, line, metadata)
             tooltip_line = {"", "\n", {"fp.machine_requirement", lib.format.number(count, 4), {"fp.pl_machine", count}}}
         end
         local tooltip = {"", title_line, tooltip_line}
-        local style = "fflib_slot_button_" .. color .. ((line.done) and "_grayscale" or "")
+        local style = "fflib_slot_button_" .. color
 
         local flags = {cursor=lib.cursor.can_set_entity(machine_proto--[[@as FPMachinePrototype]])}
         ---@class ActOnCompactMachineTags
@@ -231,7 +239,8 @@ local function add_machine_flow(parent_flow, line, metadata)
         local tags = {mod="fp", on_gui_click="act_on_compact_machine", line_id=line.id,
             on_gui_hover="set_tooltip", context="compact_dialog", flags=flags}
         local button = machine_flow.add{type="sprite-button", tags=tags, sprite=machine_proto.sprite, number=amount,
-            style=style, quality=quality_proto.name, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+            style=style, quality=quality_proto.name, opacity=sprite_opacity(line),
+            mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
         add_modules_flow(machine_flow, line, machine.module_set, metadata)
@@ -251,7 +260,6 @@ local function add_beacon_flow(parent_flow, line, metadata)
             or {"fp.tt_title_with_note", beacon_proto.localised_name, quality_proto.rich_text}
         local number_line = {"", "\n", beacon.amount, " ", {"fp.pl_beacon", beacon.amount}}
         local tooltip = {"", title_line, number_line}
-        local style = (line.done) and "fflib_slot_button_default_grayscale" or "fflib_slot_button_default"
 
         local flags = {cursor=lib.cursor.can_set_entity(beacon_proto--[[@as FPBeaconPrototype]])}
         ---@class ActOnCompactBeaconTags
@@ -260,7 +268,8 @@ local function add_beacon_flow(parent_flow, line, metadata)
         ---@field flags GUIActionFlags
         local tags = {mod="fp", on_gui_click="act_on_compact_beacon", line_id=line.id,
             on_gui_hover="set_tooltip", context="compact_dialog", flags=flags}
-        local button = beacon_flow.add{type="sprite-button", tags=tags, sprite=beacon_proto.sprite, style=style,
+        local button = beacon_flow.add{type="sprite-button", tags=tags, sprite=beacon_proto.sprite,
+            style="fflib_slot_button_default", opacity=sprite_opacity(line),
             number=beacon.amount, quality=quality_proto.name, mouse_button_filter={"left-and-right"},
             raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
@@ -292,11 +301,8 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             }
 
             local amount, number_tooltip, secondary_amount
-            local part_color = "default"
-            if target then
-                part_color = "green"
-            end
-            if relevant_line.done then part_color = part_color .. "_grayscale" end
+            local part_color = target and "green" or "default"
+            local opacity = sprite_opacity(relevant_line)
             local title = target
                 and {"fp.tt_title_with_note", proto.localised_name, {"fp.target"}}
                 or {"fp.tt_title", proto.localised_name}
@@ -325,6 +331,7 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
                 local temperature = line.recipe:get_temperature(proto)
                 if temperature == nil then
                     part_color = "orange"
+                    opacity = 1
                     temperature_line = {"fp.no_temperature_configured"}
                 else
                     temperature_line = {"fp.configured_temperature", temperature}
@@ -336,8 +343,8 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local style = "fflib_slot_button_" .. part_color
 
             local button = item_table.add{type="sprite-button", tags=tags, sprite=proto.sprite, number=amount,
-                secondary_number=secondary_amount, style=style, mouse_button_filter={"left-and-right"},
-                raise_hover_events=true}
+                secondary_number=secondary_amount, style=style, opacity=opacity,
+                mouse_button_filter={"left-and-right"}, raise_hover_events=true}
             metadata.tooltips[button.index] = tooltip
 
             item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
@@ -375,12 +382,11 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
         end
 
         local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
-        local style = relevant_line.done and "fflib_slot_button_purple_grayscale" or "fflib_slot_button_purple"
 
         -- Keep catalysts before additional ingredients
         local button = item_table.add{type="sprite-button", sprite=proto.sprite, number=amount,
-            secondary_number=secondary_amount, tags=tags, style=style,
-            mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+            secondary_number=secondary_amount, tags=tags, style="fflib_slot_button_purple",
+            opacity=sprite_opacity(relevant_line), mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = {"", name_line, temperature_line, number_line}
 
         item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
@@ -408,7 +414,6 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             end
         end
 
-        if relevant_line.done then style = style .. "_grayscale" end
         local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
         local tooltip = {"", name_line, temperature_line, number_line}
 
@@ -420,8 +425,8 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
         local tags = {mod="fp", on_gui_click="act_on_compact_item", fuel_id=fuel.id, context="compact_dialog", flags=flags}
 
         local button = item_table.add{type="sprite-button", tags=tags, sprite=fuel.proto.sprite, style=style,
-            number=amount, secondary_number=secondary_amount, mouse_button_filter={"left-and-right"},
-            raise_hover_events=true}
+            number=amount, secondary_number=secondary_amount, opacity=sprite_opacity(relevant_line),
+            mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
         item_highlights.register(metadata.player, button, fuel.proto--[[@as FPFuelPrototype]], fuel:get_name_with_temperature())

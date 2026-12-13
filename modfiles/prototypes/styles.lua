@@ -253,15 +253,6 @@ styles["fp_sprite-button_item_weight"] = {
     clicked_font_color = {1, 1, 1}
 }
 
--- Generate grayscale versions of flib's slot buttons
-for _, color in pairs{"default", "grey", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"} do
-    styles["fflib_slot_button_" .. color .. "_grayscale"] = {
-        type = "button_style",
-        parent = "fflib_slot_button_" .. color,
-        draw_grayscale_picture = true
-    }
-end
-
 local slot_outline = {
     filename = "__factoryplanner__/graphics/slot-outline.png",
     position = {0, 0},
@@ -306,11 +297,6 @@ for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "b
             outlined[key] = {base=graphics.base, shadow=graphics.shadow, glow=outline}
         end
         styles[name .. suffix] = outlined
-        styles[name .. "_grayscale" .. suffix] = {
-            type = "button_style",
-            parent = name .. suffix,
-            draw_grayscale_picture = true
-        }
     end
 end
 
