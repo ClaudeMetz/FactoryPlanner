@@ -1,6 +1,7 @@
 local Object = require("backend.data.Object")
 local Line = require("backend.data.Line")
 local SimpleItem = require("backend.data.SimpleItem")
+local topological_sort = require("backend.calculation.topological_sort")
 
 ---@alias LineObject Line | Floor
 ---@alias LineParent Factory | Floor
@@ -146,6 +147,18 @@ end
 ---@return number count
 function Floor:count(filter, pivot, direction)
     return self:_count(filter, pivot, direction)
+end
+
+---@param player LuaPlayer
+function Floor:sort(player)
+    local sorted_lines = topological_sort.sort_floor(player, self)
+    self.first = nil
+
+    local previous = nil  ---@type LineObject?
+    for _, line in ipairs(sorted_lines) do
+        self:insert(line, previous, "next")
+        previous = line
+    end
 end
 
 
