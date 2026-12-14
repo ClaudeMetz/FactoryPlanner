@@ -38,12 +38,19 @@ checks.InputDefinitionsAndSubfloors = function(context, solver_name)
     c.close(build.find(plate.ingredients, "iron-ore").target_amount, 0, solver_name .. " disabled line allocation")
     output.active = false
     ore.active = true
+    plate.machine.fixed_count = 6
     ore.definition = {type="machines", machine_count=3.5}
     solver.update(player, f)
     c.close(plate.machine.amount, 3.5, solver_name .. " machine-defined ingredient")
     c.close(ore.amount, 7, solver_name .. " machine-defined consumption")
     c.check(plate.machine_requirement and plate.machine_requirement.count == 3.5,
         solver_name .. " ingredient machine assignment")
+
+    ore.active = false
+    solver.update(player, f)
+    c.close(plate.machine.amount, 6, solver_name .. " machine count restored after disabling ingredient")
+    plate.machine.fixed_count = nil
+    ore.active = true
 
     local belt = prototyper.util.find("belts", "transport-belt")
     ore.definition = {type="belts", belt_proto=belt, belt_stack=1, belt_count=20 / belt.throughput}

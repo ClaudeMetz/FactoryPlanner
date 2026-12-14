@@ -2,6 +2,7 @@
 Version: 0.00.00
 Date: 00. 00. 0000
   Features:
+    - Re-added configuring a recipe to use a fixed amount of machines
   Changes:
   Bugfixes:
 

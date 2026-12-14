@@ -271,7 +271,7 @@ styles["fp_button_list_search_match"] = {
     }
 }
 
-for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"} do
     local name = "fflib_slot_button_" .. color
     for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
         local outlined = {type="button_style", parent=name}

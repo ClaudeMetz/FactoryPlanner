@@ -222,14 +222,11 @@ local function add_machine_flow(parent_flow, line, metadata)
         local title_line = (not quality_proto.always_show) and {"fp.tt_title", machine_proto.localised_name}
             or {"fp.tt_title_with_note", machine_proto.localised_name, quality_proto.rich_text}
         local amount, tooltip_line = lib.format.machine_amount(machine.amount, true)
-        local color = "default"
         if line.machine_requirement then
-            color = "blue"
             local count = line.machine_requirement.count
             tooltip_line = {"", "\n", {"fp.machine_requirement", lib.format.number(count, 4), {"fp.pl_machine", count}}}
         end
         local tooltip = {"", title_line, tooltip_line}
-        local style = "fflib_slot_button_" .. color
 
         local flags = {cursor=lib.cursor.can_set_entity(machine_proto--[[@as FPMachinePrototype]])}
         ---@class ActOnCompactMachineTags
@@ -239,7 +236,7 @@ local function add_machine_flow(parent_flow, line, metadata)
         local tags = {mod="fp", on_gui_click="act_on_compact_machine", line_id=line.id,
             on_gui_hover="set_tooltip", context="compact_dialog", flags=flags}
         local button = machine_flow.add{type="sprite-button", tags=tags, sprite=machine_proto.sprite, number=amount,
-            style=style, quality=quality_proto.name, opacity=sprite_opacity(line),
+            style="fflib_slot_button_default", quality=quality_proto.name, opacity=sprite_opacity(line),
             mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
