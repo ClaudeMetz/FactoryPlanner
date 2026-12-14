@@ -3,7 +3,6 @@ local _topological_sort = {}
 ---@class SortNode
 ---@field id ObjectID
 ---@field products SolverMap
----@field ingredients SolverMap
 ---@field edges SortEdge[]
 ---@field visited boolean?
 ---@field explored boolean?
@@ -21,20 +20,26 @@ local _topological_sort = {}
 function _topological_sort.sort_floor(player, floor)
     local factory = lib.get_ancestor(floor, "Factory")  ---@as Factory
     local nodes = {}  ---@type table<integer, SortNode>
+    local consumers = {}  ---@type table<SolverItemKey, integer[]>
+
     for line_object in floor:iterator() do
         -- Keep the defining recipe first, even if another line consumes its output
         local products, ingredients = {}, {}
         if floor.level == 1 or line_object ~= floor.first then
             products, ingredients = solver.get_line_flows(player, factory, line_object)
         end
-        table.insert(nodes, {id=line_object.id, products=products, ingredients=ingredients, edges={}})
+        table.insert(nodes, {id=line_object.id, products=products, edges={}})
+        for item_key in pairs(ingredients) do
+            consumers[item_key] = consumers[item_key] or {}
+            table.insert(consumers[item_key], #nodes)
+        end
     end
 
     -- Generate the graph
     for index, node in pairs(nodes) do
-        for item_key, _ in pairs(node.products) do
-            for neighbor_index, neighbor_node in pairs(nodes) do
-                if neighbor_index ~= index and neighbor_node.ingredients[item_key] then
+        for item_key in pairs(node.products) do
+            for _, neighbor_index in ipairs(consumers[item_key] or {}) do
+                if neighbor_index ~= index then
                     local edge = {
                         item_key = item_key,
                         src = index,

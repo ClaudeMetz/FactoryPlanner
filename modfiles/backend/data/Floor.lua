@@ -160,8 +160,12 @@ function Floor:sort(player)
         self:remove(line_object, true)
     end
 
-    -- Orderly push the line objects back in this floor
-    for _, line_id in ipairs(sorted_floor) do self:insert(line_objects[line_id]) end
+    local previous = nil  ---@type LineObject?
+    for _, line_id in ipairs(sorted_floor) do
+        local line = line_objects[line_id]
+        self:insert(line, previous, "next")
+        previous = line
+    end
 end
 
 
