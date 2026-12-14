@@ -1,26 +1,75 @@
 local _topological_sort = {}
 
 ---@class SortNode
----@field id ObjectID
+---@field line_object LineObject
 ---@field products SolverMap
----@field edges SortEdge[]
----@field visited boolean?
----@field explored boolean?
+---@field index integer
+---@field component LineObject[]?
 
----@class SortEdge
----@field item_key SolverItemKey
----@field src integer
----@field dst integer
+---@param nodes SortNode[]
+---@param consumers table<SolverItemKey, SortNode[]>
+---@return LineObject[]
+local function sort_nodes(nodes, consumers)
+    -- Tarjan's algorithm emits strongly connected components in consumer-first order
+    local components = {}  ---@type LineObject[][]
+    local stack = {}  ---@type SortNode[]
+    local next_index = 1
 
---- Returns the reverse topological order of the lines in the given floor.
---- Treat lines as nodes and items as `product -> ingredient` edges
+    ---@param node SortNode
+    ---@return integer lowlink
+    local function visit(node)
+        node.index = next_index
+        next_index = next_index + 1
+        table.insert(stack, node)
+
+        -- Track the lowest discovery index reached via tree edges and at most one edge back to the stack
+        local lowlink = node.index
+        for item_key in pairs(node.products) do
+            for _, consumer in ipairs(consumers[item_key] or {}) do
+                if consumer.index == 0 then
+                    lowlink = math.min(lowlink, visit(consumer))
+                elseif not consumer.component then  -- still on the stack
+                    lowlink = math.min(lowlink, consumer.index)
+                end
+            end
+        end
+
+        -- If no earlier node on the stack is reachable, this node starts the component
+        if lowlink == node.index then
+            local component = {}  ---@type LineObject[]
+            table.insert(components, component)
+            repeat
+                local member = table.remove(stack)  ---@as SortNode
+                member.component = component
+            until member == node
+        end
+        return lowlink
+    end
+
+    for _, node in ipairs(nodes) do
+        if node.index == 0 then visit(node) end
+    end
+
+    -- Populate each component in floor order instead of stack order
+    for _, node in ipairs(nodes) do
+        table.insert(node.component--[[@cast -nil]], node.line_object)
+    end
+
+    local order = {}  ---@type LineObject[]
+    for _, component in ipairs(components) do
+        for _, line_object in ipairs(component) do table.insert(order, line_object) end
+    end
+    return order
+end
+
+--- Order consumers before producers, preserving floor order within each cycle
 ---@param player LuaPlayer
 ---@param floor Floor
----@return ObjectID[]
+---@return LineObject[]
 function _topological_sort.sort_floor(player, floor)
     local factory = lib.get_ancestor(floor, "Factory")  ---@as Factory
-    local nodes = {}  ---@type table<integer, SortNode>
-    local consumers = {}  ---@type table<SolverItemKey, integer[]>
+    local nodes = {}  ---@type SortNode[]
+    local consumers = {}  ---@type table<SolverItemKey, SortNode[]>
 
     for line_object in floor:iterator() do
         -- Keep the defining recipe first, even if another line consumes its output
@@ -28,83 +77,15 @@ function _topological_sort.sort_floor(player, floor)
         if floor.level == 1 or line_object ~= floor.first then
             products, ingredients = solver.get_line_flows(player, factory, line_object)
         end
-        table.insert(nodes, {id=line_object.id, products=products, edges={}})
+        local node = {line_object=line_object, products=products, index=0}  ---@type SortNode
+        table.insert(nodes, node)
         for item_key in pairs(ingredients) do
             consumers[item_key] = consumers[item_key] or {}
-            table.insert(consumers[item_key], #nodes)
+            table.insert(consumers[item_key], node)
         end
     end
 
-    -- Generate the graph
-    for index, node in pairs(nodes) do
-        for item_key in pairs(node.products) do
-            for _, neighbor_index in ipairs(consumers[item_key] or {}) do
-                if neighbor_index ~= index then
-                    local edge = {
-                        item_key = item_key,
-                        src = index,
-                        dst = neighbor_index
-                    }  ---@as SortEdge
-
-                    table.insert(node.edges, edge)
-                end
-            end
-        end
-    end
-
-    local order = {}   ---@type ObjectID[]
-    local cycled_items = {}   ---@type table<SolverItemKey, true>
-
-    ---@param index integer
-    ---@param path SortEdge[]
-    ---@return SortEdge? cycling_edge
-    local function depth_first_search(index, path)
-        local node = nodes[index]
-
-        if node.explored then
-            return
-        elseif node.visited then  -- loop detected
-            local cycling_edge  ---@type SortEdge
-            for i = #path, 1, -1 do
-                local edge = path[i]
-
-                -- If this cycle contains an item that was looped before, prefer to break it there
-                if cycled_items[edge.item_key] then cycling_edge = edge end
-
-                if edge.src == index then  -- reached the start of the cycle
-                    cycling_edge = cycling_edge or edge
-                    cycled_items[cycling_edge.item_key] = true
-                    return cycling_edge
-                end
-            end
-        end
-
-        -- Visit all the neighbours (depth first)
-        node.visited = true
-        for _, edge in pairs(node.edges) do
-            if not cycled_items[edge.item_key] then
-                table.insert(path, edge)
-                local cycling_edge = depth_first_search(edge.dst, path)
-                table.remove(path)
-
-                -- In the case of cycling, break the cycle on the selected edge
-                if cycling_edge and cycling_edge ~= edge then
-                    node.visited = nil
-                    return cycling_edge
-                end
-            end
-        end
-
-        -- Add this node after all neighbors were explored
-        table.insert(order, node.id)
-        node.explored = true
-    end
-
-    for index, node in pairs(nodes) do
-        if not node.explored then depth_first_search(index, {}) end
-    end
-
-    return order
+    return sort_nodes(nodes, consumers)
 end
 
 return _topological_sort

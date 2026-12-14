@@ -151,18 +151,11 @@ end
 
 ---@param player LuaPlayer
 function Floor:sort(player)
-    local sorted_floor = topological_sort.sort_floor(player, self)
-
-    -- Pop the line objects from this floor
-    local line_objects = {}  ---@type table<ObjectID, LineObject>
-    for line_object in self:iterator() do
-        line_objects[line_object.id] = line_object
-        self:remove(line_object, true)
-    end
+    local sorted_lines = topological_sort.sort_floor(player, self)
+    self.first = nil
 
     local previous = nil  ---@type LineObject?
-    for _, line_id in ipairs(sorted_floor) do
-        local line = line_objects[line_id]
+    for _, line in ipairs(sorted_lines) do
         self:insert(line, previous, "next")
         previous = line
     end
