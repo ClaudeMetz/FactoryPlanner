@@ -29,14 +29,6 @@ local function toggle_fold_out_subfloors(player)
 end
 
 ---@param player LuaPlayer
-local function handle_sort_floor(player)
-    local floor = lib.context.get(player, "Floor")  ---@as Floor
-    floor:sort(player)
-    solver.update(player)
-    lib.gui.run_refresh(player, "all")
-end
-
----@param player LuaPlayer
 local function handle_convert_subfloor(player)
     local floor = lib.context.get(player, "Floor")  ---@as Floor
     -- Preserve full net outputs, independently of their use in the parent floor
@@ -228,13 +220,6 @@ local function build_production_box(player)
     button_highlight_items.style.top_margin = 2
     main_elements.production_box["highlight_items_button"] = button_highlight_items
 
-    -- TODO: (therenas) - make a nice icon
-    local button_sort_floor = flow_production.add{type="sprite-button", sprite="",
-        tooltip={"fp.button_sort_floor_tt"}, tags={mod="fp", on_gui_click="sort_floor"},
-        style="fp_sprite-button_rounded_icon", mouse_button_filter={"left"}}
-    button_sort_floor.style.top_margin = 2
-    main_elements.production_box["sort_floor_button"] = button_sort_floor
-
     local button_convert_subfloor = flow_production.add{type="sprite-button", sprite="utility/export_slot",
         tooltip={"fp.convert_subfloor_tt"}, tags={mod="fp", on_gui_click="convert_subfloor"},
         style="fp_sprite-button_rounded_icon", mouse_button_filter={"left"}}
@@ -334,10 +319,6 @@ listeners.gui = {
                 preferences.highlight_items = not preferences.highlight_items
                 lib.gui.run_refresh(player, "production")
             end
-        },
-        {
-            name = "sort_floor",
-            handler = handle_sort_floor
         },
         {
             name = "convert_subfloor",
