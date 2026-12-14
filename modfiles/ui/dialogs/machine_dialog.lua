@@ -89,7 +89,7 @@ end
 
 
 ---@param player LuaPlayer
-local function refresh_fuel_frame(player)
+local function refresh_fuel_button(player)
     local modal_data = lib.globals.modal_data(player)  ---@as MachineDialogModalData
     local modal_elements = modal_data.modal_elements
     local machine = modal_data.object
@@ -128,17 +128,15 @@ local function reset_machine(player)
     local machine = modal_data.object
     machine:reset(player)
 
-    -- Some manual refreshing which don't have their own method
-    local modal_elements = lib.globals.modal_elements(player)
-    modal_elements["machine_button"].elem_value = machine:elem_value()
+    local modal_elements = modal_data.modal_elements
+    modal_elements.machine_button.elem_value = machine:elem_value()
     if modal_elements.fixed_count_checkbox.enabled then
         modal_elements.fixed_count_checkbox.state = false
         update_fixed_count(modal_elements)
     end
 
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
     module_configurator.refresh_modules_flow(player, false)
-    refresh_defaults_buttons(player)
 end
 
 
@@ -159,21 +157,20 @@ local function add_machine_frame(parent_frame, player, line)
         elem_filters=line:compile_machine_filter(player.force--[[@as LuaForce]])}
     button_machine.elem_value = line.machine:elem_value()
     button_machine.style.size = 40
-    modal_elements["machine_button"] = button_machine
+    modal_elements.machine_button = button_machine
     add_defaults_buttons(flow_choices, modal_elements, "machine")
 
     flow_choices.add{type="empty-widget", style="fflib_horizontal_pusher"}
 
     local label_fuel = flow_choices.add{type="label", caption={"fp.machine_no_fuel_required"}}
     label_fuel.style.padding = {6, 4}
-    modal_elements["fuel_label"] = label_fuel
+    modal_elements.fuel_label = label_fuel
 
-    local flow_fuel_button = flow_choices.add{type="flow", direction="horizontal"}
-    modal_elements["fuel_button_flow"] = flow_fuel_button
     -- Button recreated on refresh because its type can change
+    modal_elements.fuel_button_flow = flow_choices.add{type="flow", direction="horizontal"}
     add_defaults_buttons(flow_choices, modal_elements, "fuel")
 
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
 
     local requirement = line.machine_requirement
     local count = requirement and requirement.count or line.machine.fixed_count
@@ -213,21 +210,15 @@ local function handle_machine_choice(player, _, event)
         return  -- nothing changed
     end
 
-    local new_machine_proto = prototyper.util.find("machines", elem_value.name, machine.proto.combined_category)
-    local new_quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
+    local category = machine.proto.combined_category
+    local proto = prototyper.util.find("machines", elem_value.name, category)  ---@as FPMachinePrototype
 
-    -- Can't use Line:change_machine_to_proto() as that modifies the line, which we can't do
-    machine.proto = new_machine_proto
-    machine.quality_proto = new_quality_proto
-    machine:normalize_fuel(player)
-    machine.module_set:normalize({compatibility=true, trim=true, effects=true})
+    -- Set quality before the line recalculates the machine's module capacity
+    machine.quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
+    modal_data.line:change_machine_to_proto(player, proto)
 
-    -- Make sure the line's beacon is removed if this machine no longer supports it
-    if not machine.parent:uses_beacon_effects() then machine.parent:set_beacon(nil) end
-
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
     module_configurator.refresh_modules_flow(player, false)
-    refresh_defaults_buttons(player)
 end
 
 ---@param player LuaPlayer
