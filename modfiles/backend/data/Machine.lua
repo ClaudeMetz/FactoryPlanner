@@ -10,6 +10,7 @@ local ModuleSet = require("backend.data.ModuleSet")
 ---@field fuel Fuel?
 ---@field module_set ModuleSet
 ---@field amount number
+---@field required_yield number?
 ---@field mod_effects IntegerModuleEffects?
 ---@field total_effects IntegerModuleEffects
 ---@field effects_tooltip LocalisedString

@@ -624,6 +624,10 @@ local function update_line(line_id, line_data, result, scale_factor)
     -- Workaround for recipes with 0 energy
     if line.recipe.proto.energy <= MINIMUM_ENERGY then line.machine.amount = 0 end
 
+    -- Infinite resources use MINIMUM_ENERGY per craft, so rescale the solved count to the actual mining time
+    local mining_time = line.recipe.proto.infinite_mining_time
+    line.machine.required_yield = mining_time and machine_amount * mining_time / MINIMUM_ENERGY
+
     line.production_ratio = crafts_per_second
     if line.machine.fuel ~= nil then line.machine.fuel.amount = fuel_amount end
 

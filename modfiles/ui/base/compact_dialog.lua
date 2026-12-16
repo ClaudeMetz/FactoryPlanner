@@ -221,7 +221,7 @@ local function add_machine_flow(parent_flow, line, metadata)
 
         local title_line = (not quality_proto.always_show) and {"fp.tt_title", machine_proto.localised_name}
             or {"fp.tt_title_with_note", machine_proto.localised_name, quality_proto.rich_text}
-        local amount, tooltip_line = lib.format.machine_amount(machine.amount, true)
+        local amount, tooltip_line = lib.format.machine_amount(machine.amount, true, machine.required_yield)
         local color = "default"
         if line.machine_requirement then
             color = "blue"

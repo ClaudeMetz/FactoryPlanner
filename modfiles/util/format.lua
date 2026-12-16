@@ -128,9 +128,13 @@ end
 
 ---@param amount number
 ---@param ceil_number boolean
+---@param required_yield number?
 ---@return number? button_number
 ---@return LocalisedString tooltip_line
-function _format.machine_amount(amount, ceil_number)
+function _format.machine_amount(amount, ceil_number, required_yield)
+    if required_yield and required_yield > 0 then
+        return nil, {"", "\n", {"fp.required_yield", _format.number(required_yield * 100, MAGIC_NUMBERS.formatting_precision)}}
+    end
     if amount == 0 then return nil, {""} end
 
     local button_number, tooltip_number = _format.amount(amount)

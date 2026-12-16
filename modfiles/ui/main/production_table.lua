@@ -238,7 +238,7 @@ function builders.machine(line, parent_flow, metadata)
     else  ---@cast line Line
         local machine = line.machine
         local machine_proto, quality_proto = machine.proto, machine.quality_proto
-        local amount, tooltip_line = lib.format.machine_amount(machine.amount, false)
+        local amount, tooltip_line = lib.format.machine_amount(machine.amount, false, machine.required_yield)
 
         local style = "fflib_slot_button_default"
         if line.machine_requirement then
