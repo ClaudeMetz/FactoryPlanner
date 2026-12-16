@@ -168,15 +168,15 @@ function utility_structures.components(player, modal_data, inventory_only)
 
                 local title_line = (not quality_proto.always_show) and {"fp.tt_title", proto.localised_name}
                     or {"fp.tt_title_with_note", proto.localised_name, quality_proto.rich_text}
-                local queued_line = (amount_queued > 0) and {"fp.components_queued_tt", amount_queued} or ""
+                local breakdown = (amount_queued > 0) and {"fp.components_breakdown_tt", amount_in_inventory, amount_queued} or ""
                 local handcraft_line = (normal_quality) and {"fp.components_handcraft_tt"} or ""
-                local tooltip = {"", {"fp.components_needed_tt", title_line, amount_in_inventory, required_amount},
-                    queued_line, handcraft_line}
+                local tooltip = {"", {"fp.components_required_tt", title_line, amount_covered, required_amount},
+                    breakdown, handcraft_line}
 
                 if inventory_only then
                     -- Keep the button alive between mouse-down and mouse-up
                     local button = table_components[key]
-                    button.secondary_number = amount_in_inventory
+                    button.secondary_number = amount_covered
                     button.tooltip = tooltip
                     button.style = button_style
                 else
@@ -187,7 +187,7 @@ function utility_structures.components(player, modal_data, inventory_only)
                     local tags = {mod="fp", on_gui_click="utility_craft_items", item_name=proto.name,
                         quality=quality_proto.name, required_amount=required_amount}
                     table_components.add{type="sprite-button", name=key, tags=tags, sprite=("item/" .. proto.name),
-                        number=required_amount, secondary_number=amount_in_inventory,
+                        number=required_amount, secondary_number=amount_covered,
                         tooltip=tooltip, quality=quality_proto.name, style=button_style,
                         mouse_button_filter={"left-and-right"}}
                 end
