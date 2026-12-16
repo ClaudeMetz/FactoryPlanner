@@ -5,6 +5,48 @@ local helpers = require("helpers")
 local gui = helpers.gui
 local tests = {}
 
+tests.productivity = {check=function(context)
+    local player = context.player
+    local factory = fixtures.factory(context, "recipe productivity")
+    factory.productivity_boni["custom-mining"] = MAGIC_NUMBERS.effect_precision / 2
+    main_dialog.rebuild(player, true)
+    lib.gui.open_dialog(player, {dialog="utility"})
+    assert(not lib.globals.modal_elements(player).productivity_boni_box,
+        "An unused override should not show the productivity panel")
+    lib.gui.close_dialog(player, "cancel")
+
+    local subfloor = context.classes.Floor.init(2, factory.top_floor.solver)
+    factory.top_floor:insert(subfloor)
+    local drill = helpers.find_machine("electric-mining-drill")
+    fixtures.line(context, subfloor, "impostor-iron-ore", drill)
+    fixtures.line(context, subfloor, "impostor-copper-ore", drill)
+    fixtures.target(context, factory, "iron-ore", "product", {type="amount", amount=10})
+    factory.parent:insert(context.classes.Factory.init("Import source", "sequential"))
+    solver.update(player, factory)
+    lib.gui.open_dialog(player, {dialog="utility"})
+    local elements = lib.globals.modal_elements(player)
+    local sections = elements.content_frame.children
+    assert(sections[2] == elements.productivity_boni_box and sections[3] == elements.blueprints_box,
+        "Productivity should appear directly above blueprints")
+    local bonuses = elements.productivity_boni_table
+    local field = gui.require(bonuses, {on_gui_text_changed="productivity_bonus", recipe_name="custom-mining"})
+    assert(tonumber(field.text) == 50, "Nested mining recipes should share the saved override")
+    local rows = elements.productivity_boni_box.children
+    assert(rows[2] == elements.import_section and rows[3] == bonuses, "Import should open below the title")
+    assert(not elements.import_section.visible, "Import should start collapsed")
+    local toggle = gui.require(rows[1], {on_gui_click="toggle_productivity_import"})
+    gui.click(player, toggle)
+    assert(elements.import_section.visible and elements.factory_dropdown.selected_index == 1, "Expected a selected import source")
+    gui.click(player, toggle)
+    assert(not elements.import_section.visible, "Import should collapse without changing overrides")
+    factory.productivity_boni["custom-research"] = MAGIC_NUMBERS.effect_precision
+    gui.click(player, gui.require(rows[1], {on_gui_click="reset_productivity_boni"}))
+    assert(not factory.productivity_boni["custom-mining"], "One click should clear the mining override")
+    assert(factory.productivity_boni["custom-research"] == MAGIC_NUMBERS.effect_precision,
+        "Reset should preserve hidden overrides")
+    lib.gui.close_dialog(player, "cancel")
+end}
+
 tests.beacon = {check=function(context)
     local player, classes = context.player, context.classes
     local factory = fixtures.factory(context, "folded-out beacon")

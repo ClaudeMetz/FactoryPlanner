@@ -3,6 +3,7 @@ Version: 0.00.00
 Date: 00. 00. 0000
   Features:
   Changes:
+    - The list of productivity boni in the utility dialog now only shows those relevant to the current factory (#944)
   Bugfixes:
 
 ---------------------------------------------------------------------------------------------------

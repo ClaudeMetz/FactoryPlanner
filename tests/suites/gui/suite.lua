@@ -11,6 +11,7 @@ local configurations = {
         name = "normal",
         setup = {require("prototypes").target_items},
         cases = {
+            testUtilityProductivity = production.productivity,
             testFoldedOutBeaconCount = production.beacon,
             testItemViewsFormatting = items.formatting,
             testThroughputViews = throughput.case(true),
