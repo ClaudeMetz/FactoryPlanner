@@ -80,7 +80,8 @@ local COMPONENTS_PER_ROW = 8
 
 ---@param player LuaPlayer
 ---@param modal_data UtilityDialogModalData
-function utility_structures.components(player, modal_data)
+---@param inventory_only boolean?
+function utility_structures.components(player, modal_data, inventory_only)
     local preferences = lib.globals.preferences(player)
     local scope = preferences.utility_scopes.components
     local skip_done = (preferences.done_column == true)
@@ -133,12 +134,12 @@ function utility_structures.components(player, modal_data)
     ---@param type "machine" | "module"
     local function refresh_component_table(type)
         local table_components = modal_elements["components_" .. type .. "_table"]
-        table_components.clear()
+        if not inventory_only then table_components.clear() end
 
         local main_inventory = player.get_main_inventory()
         local queued_amounts = queued_craft_amounts(player)
 
-        for _, component in pairs(component_data[type .. "s"]) do  ---@cast component ComponentDataSet
+        for key, component in pairs(component_data[type .. "s"]) do  ---@cast component ComponentDataSet
             if component.amount > 0 then
                 local proto, quality_proto, required_amount = component.proto, component.quality_proto, component.amount
                 ---@type ItemIDAndQualityIDPair
@@ -172,16 +173,24 @@ function utility_structures.components(player, modal_data)
                 local tooltip = {"", {"fp.components_needed_tt", title_line, amount_in_inventory, required_amount},
                     queued_line, handcraft_line}
 
-                ---@class UtilityCraftItemsTags
-                ---@field item_name string
-                ---@field quality string
-                ---@field required_amount integer
-                local tags = {mod="fp", on_gui_click="utility_craft_items", item_name=proto.name,
-                    quality=quality_proto.name, required_amount=required_amount}
-                table_components.add{type="sprite-button", tags=tags, sprite=("item/" .. proto.name),
-                    number=required_amount, secondary_number=amount_in_inventory,
-                    tooltip=tooltip, quality=quality_proto.name, style=button_style,
-                    mouse_button_filter={"left-and-right"}}
+                if inventory_only then
+                    -- Keep the button alive between mouse-down and mouse-up
+                    local button = table_components[key]
+                    button.secondary_number = amount_in_inventory
+                    button.tooltip = tooltip
+                    button.style = button_style
+                else
+                    ---@class UtilityCraftItemsTags
+                    ---@field item_name string
+                    ---@field quality string
+                    ---@field required_amount integer
+                    local tags = {mod="fp", on_gui_click="utility_craft_items", item_name=proto.name,
+                        quality=quality_proto.name, required_amount=required_amount}
+                    table_components.add{type="sprite-button", name=key, tags=tags, sprite=("item/" .. proto.name),
+                        number=required_amount, secondary_number=amount_in_inventory,
+                        tooltip=tooltip, quality=quality_proto.name, style=button_style,
+                        mouse_button_filter={"left-and-right"}}
+                end
             end
         end
     end
@@ -574,7 +583,7 @@ local function handle_inventory_change(player)
     local ui_state = lib.globals.ui_state(player)
 
     if ui_state.modal_dialog_type == "utility" then
-        utility_structures.components(player, ui_state.modal_data--[[@as UtilityDialogModalData]])
+        utility_structures.components(player, ui_state.modal_data--[[@as UtilityDialogModalData]], true)
     end
 end
 
