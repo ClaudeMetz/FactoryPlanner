@@ -89,14 +89,15 @@ return {
         c.done()
     end},
 
-    testInterfaceFactoryExportSolvesPending = {check=function(context)
+    testInterfaceFactoryExportKeepsPendingUpdate = {check=function(context)
         local player = context.player
         local factory = fixtures.factory(context, "Pending")
-        fixtures.factory(context, "Selected")
         factory:schedule_solver_update(game.tick + 600, player)
+        local scheduled_tick = factory.tick_of_solver_update
 
+        -- The scheduled update also refreshes the interface, so exporting must leave it alone
         call("export_factory", player.index, factory.id)
-        assert(factory.tick_of_solver_update == nil, "Export must run the pending solver update")
+        assert(factory.tick_of_solver_update == scheduled_tick, "Export must keep the pending solver update")
     end},
 
     testInterfaceOpenFactory = {check=function(context)
@@ -110,23 +111,31 @@ return {
         assert(lib.context.get(player, "Factory") == first, "Open must select the factory")
         assert(main_dialog.is_in_focus(player), "Open must show the main dialog")
 
-        -- An open modal dialog is left alone
-        context.set(ui_state, "modal_dialog_type", "factory")
-        assert(call("open_factory", player.index, second.id) == false, "Open must refuse during a modal dialog")
-        assert(lib.context.get(player, "Factory") == first, "Refused open must keep the selection")
-        ui_state.modal_dialog_type = nil
+        -- An open modal dialog or context menu is left alone
+        for field, value in pairs{modal_dialog_type="factory", context_menu={}} do
+            context.set(ui_state, field, value)
+            assert(call("open_factory", player.index, second.id) == false, "Open must refuse with " .. field)
+            assert(lib.context.get(player, "Factory") == first, "Refused open must keep the selection")
+            ui_state[field] = nil
+        end
 
-        -- A hidden main dialog is shown again with the new selection
+        -- A hidden main dialog is shown again with the new selection, out of the districts view
         main_dialog.toggle(player)
+        ui_state.districts_view = true
         assert(call("open_factory", player.index, second.id) == true, "Reopen must succeed")
         assert(lib.context.get(player, "Factory") == second, "Reopen must select the factory")
         assert(main_dialog.is_in_focus(player), "Reopen must show the main dialog")
+        assert(not ui_state.districts_view, "Reopen must leave the districts view")
+
+        local history = lib.globals.player_table(player).context.history
+        assert(history.stack[history.position].object_id == second.top_floor.id,
+            "Open must be recorded in the history")
     end},
 
     testInterfaceOpenFactoryCompactView = {check=function(context)
         local player = context.player
         local first = fixtures.factory(context, "First")
-        fixtures.factory(context, "Second")
+        local invalid = fixtures.factory(context, "Invalid")
         main_dialog.rebuild(player, false)
         lib.globals.ui_state(player).compact_view = true
 
@@ -134,6 +143,10 @@ return {
         assert(lib.context.get(player, "Factory") == first, "Open must select the factory")
         assert(compact_dialog.is_in_focus(player), "Open must show the compact dialog")
         assert(not lib.globals.main_elements(player).main_frame.visible, "Main dialog must stay hidden")
+
+        invalid.valid = false
+        assert(call("open_factory", player.index, invalid.id) == false, "Open must refuse an invalid factory")
+        assert(lib.context.get(player, "Factory") == first, "Refused open must keep the selection")
     end},
 
     testInterfaceChangedOnSolve = {check=function(context)
@@ -143,6 +156,9 @@ return {
 
         solver.update(player, factory)
         assert_changed(factory_ids, factory, "solver update")
+
+        solver.update(player, factory, true, true)
+        assert_changed(factory_ids, factory, "silent solver update")
     end},
 
     testInterfaceChangedOnDone = {check=function(context)
@@ -182,5 +198,10 @@ return {
         lib.gui.close_dialog(player, "submit")
         assert(factory.name == "New name", "The factory must be renamed, got " .. factory.name)
         assert_changed(factory_ids, factory, "rename")
+
+        -- Saving without changes doesn't raise it again
+        lib.gui.open_dialog(player, {dialog="factory", modal_data={factory_id=factory.id}})
+        lib.gui.close_dialog(player, "submit")
+        assert_changed(factory_ids, factory, "unchanged save")
     end}
 }

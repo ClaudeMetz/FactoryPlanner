@@ -207,7 +207,8 @@ local function handle_configuration_change()
         for district in storage.players[index--[[@as PlayerIndex]]].realm:iterator() do
             district.needs_refresh = true
             for factory in district:iterator() do
-                solver.update(player, factory, true)
+                -- Dependent mods haven't migrated yet at this point, so they aren't notified
+                solver.update(player, factory, true, true)
             end
         end
     end

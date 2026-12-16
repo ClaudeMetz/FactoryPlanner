@@ -106,6 +106,7 @@ local function close_factory_dialog(player, action)
             factory_list.add_factory(player, factory_name, nil)
         else
             local factory = modal_data.factory
+            local renamed = (factory.name ~= factory_name)
             factory.name = factory_name
 
             local current_district = factory.parent
@@ -121,7 +122,7 @@ local function close_factory_dialog(player, action)
 
                 lib.context.set(player, adjacent_factory or current_district)
                 solver.update(player, factory, true)  -- surface conditions change things
-            else
+            elseif renamed then
                 factory:raise_changed_event(player)  -- moving districts raises it via the solver
             end
         end

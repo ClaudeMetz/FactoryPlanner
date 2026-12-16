@@ -34,7 +34,7 @@ local current_factory = remote.call("fp-interface", "export_current_factory", pl
 
 This interface returns a list of all of the given player's factories, in the order they appear in, including archived ones. Each factory is a table with the following fields:
 
-- `id`: The factory's ID, which stays the same for as long as the factory exists, even if it's renamed or moved to another district.
+- `id`: The factory's ID, which doesn't change when the factory is renamed or moved to another district.
 - `name`: The factory's name, which can contain rich text.
 - `district`: The name of the district the factory is in.
 - `archived`: Whether the factory is archived.
@@ -44,7 +44,7 @@ The interface expects a player index as an argument. If the player doesn't exist
 ### Example
 
 ```lua
-for _, factory in pairs(remote.call("fp-interface", "get_factories", player.index)) do
+for _, factory in pairs(remote.call("fp-interface", "get_factories", player.index) or {}) do
     game.print(factory.id .. ": " .. factory.name)
 end
 ```
@@ -53,7 +53,7 @@ end
 
 **Availability:** from `2.1.24`
 
-This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected.
+This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected. If a recalculation is still pending for it, the table reflects the previous one, and [`fp_factory_changed`](#fp_factory_changed) is raised once the recalculation runs.
 
 The interface expects a player index and a factory ID as arguments. If the player doesn't exist, hasn't been initialized yet, or the factory doesn't exist or belong to the player, it returns `nil`.
 
@@ -69,7 +69,7 @@ local factory = remote.call("fp-interface", "export_factory", player.index, fact
 
 This interface selects the given factory and shows it to the player, either in the main or the compact interface, depending on which one they're using.
 
-The interface expects a player index and a factory ID as arguments. It returns `true` if the factory was opened. It returns `false` if the player doesn't exist, hasn't been initialized yet, the factory doesn't exist or belong to the player, or if the player currently has a Factory Planner dialog open.
+The interface expects a player index and a factory ID as arguments. It returns `true` if the factory was opened. It returns `false` if the player doesn't exist, hasn't been initialized yet, the factory doesn't exist or belong to the player, or if the player currently has a Factory Planner dialog (other than the main interface) or context menu open. It also returns `false` for an invalid factory while the player uses the compact interface, as that can't show invalid factories.
 
 ### Example
 
@@ -109,14 +109,18 @@ remote.call("fp-interface", "import_preferences", player.index, {...}})
 
 **Availability:** from `2.1.24`
 
-This is a custom event that is raised whenever one of a player's factories changes. This includes recalculations after any edit, checking off a line as done, and saving changes to the factory's name or district. It's not raised when a factory is deleted, which can be detected by [`export_factory`](#export_factory) returning `nil`.
+This is a custom event that is raised whenever the contents or calculations of one of a player's factories change. This includes recalculations after any edit, checking off a line as done, renaming the factory and moving it to another district.
+
+It's not raised for changes to the factory list itself, like creating an empty factory, archiving, trashing, restoring or reordering factories, so [`get_factories`](#get_factories) should be read again when the list is needed. It's also not raised when a factory is deleted, which can be detected by [`export_factory`](#export_factory) returning `nil`, or when a factory becomes invalid because of mod changes. Factory Planner recalculates all factories when the game or mods change, without raising the event, so mods should read the factories they track again in their own `on_configuration_changed`.
 
 The event data contains the `player_index` of the factory's owner and the `factory_id` of the factory that changed. It can be raised multiple times in quick succession, so it's best to only note which factories changed, and read them when their data is actually needed.
 
 ### Example
 
 ```lua
-script.on_event("fp_factory_changed", function(event)
-    changed_factories[event.factory_id] = true
-end)
+if prototypes.custom_event["fp_factory_changed"] then  -- Factory Planner is installed and recent enough
+    script.on_event("fp_factory_changed", function(event)
+        changed_factories[event.factory_id] = true
+    end)
+end
 ```

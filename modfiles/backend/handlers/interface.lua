@@ -7,11 +7,10 @@
 ---@field district string
 ---@field archived boolean
 
--- ** UTIL **
--- Returns the player only if they exist and Factory Planner has initialized them
+-- ** LOCAL UTIL **
 ---@param player_index PlayerIndex
 ---@return LuaPlayer?
-local function get_player(player_index)
+local function get_initialized_player(player_index)
     local player = game.get_player(player_index)
     if not player then return nil end
 
@@ -26,9 +25,8 @@ end
 ---@param factory_id ObjectID
 ---@return Factory?
 local function get_factory(player, factory_id)
-    local factory = OBJECT_INDEX[factory_id]  ---@as Object?
+    local factory = OBJECT_INDEX[factory_id]  ---@as Factory?
     if not (factory and factory.class == "Factory") then return nil end
-    ---@cast factory Factory
 
     local realm = lib.globals.player_table(player).realm
     if not (factory.parent and factory.parent.parent == realm) then return nil end
@@ -64,7 +62,7 @@ end
 ---@param player_index PlayerIndex
 ---@return ExportedFactory?
 local function export_current_factory(player_index)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return nil end
 
     local current_factory = lib.context.get(player, "Factory")  ---@as Factory
@@ -76,7 +74,7 @@ end
 ---@param player_index PlayerIndex
 ---@return FactorySummary[]?
 local function get_factories(player_index)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return nil end
 
     local factories = {}  ---@type FactorySummary[]
@@ -93,14 +91,12 @@ end
 ---@param factory_id ObjectID
 ---@return ExportedFactory?
 local function export_factory(player_index, factory_id)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return nil end
 
     local factory = get_factory(player, factory_id)
     if not factory then return nil end
 
-    -- Background factories might still have a solver update pending
-    if factory.tick_of_solver_update then solver.update(player, factory, true) end
     return export_factory_table(factory)
 end
 
@@ -108,7 +104,7 @@ end
 ---@param factory_id ObjectID
 ---@return boolean opened
 local function open_factory(player_index, factory_id)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return false end
 
     local factory = get_factory(player, factory_id)
@@ -117,9 +113,12 @@ local function open_factory(player_index, factory_id)
     -- Changing the context underneath an open dialog or menu would leave it in an invalid state
     local ui_state = lib.globals.ui_state(player)
     if ui_state.modal_dialog_type or ui_state.context_menu then return false end
+    -- The compact dialog can't show invalid factories, same as when switching to it
+    if ui_state.compact_view and not factory.valid then return false end
 
-    ui_state.districts_view = false
+    main_dialog.toggle_districts_view(player, true)
     lib.context.set(player, factory)
+    lib.context.record(player)  -- the refresh below updates the history buttons
     show_selected_factory(player)
     return true
 end
@@ -127,7 +126,7 @@ end
 ---@param player_index PlayerIndex
 ---@return table?
 local function export_preferences(player_index)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return nil end
 
     return lib.porter.unpack_export_string(lib.preferences.export(player))
@@ -137,7 +136,7 @@ end
 ---@param export_table table
 ---@return string | true | nil
 local function import_preferences(player_index, export_table)
-    local player = get_player(player_index)
+    local player = get_initialized_player(player_index)
     if not player then return nil end
 
     local export_string = lib.porter.pack_export_string(export_table)
