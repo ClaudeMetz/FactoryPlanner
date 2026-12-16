@@ -820,6 +820,7 @@ function solver.update(player, factory, flush_cache)
 
     solve_floor(factory.top_floor.id)
     update_factory(factory_data, result_map)
+    factory:raise_changed_event(player)
 end
 
 

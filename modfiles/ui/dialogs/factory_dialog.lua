@@ -121,6 +121,8 @@ local function close_factory_dialog(player, action)
 
                 lib.context.set(player, adjacent_factory or current_district)
                 solver.update(player, factory, true)  -- surface conditions change things
+            else
+                factory:raise_changed_event(player)  -- moving districts raises it via the solver
             end
         end
 

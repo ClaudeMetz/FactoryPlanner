@@ -903,6 +903,8 @@ factory_listeners.gui = {
                 local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
                 local relevant_line = (line.class == "Floor") and line.first or line
                 relevant_line.done = not relevant_line.done
+                local factory = lib.context.get(player, "Factory")  ---@as Factory
+                factory:raise_changed_event(player)
                 refresh_compact_factory(player)
             end
         }

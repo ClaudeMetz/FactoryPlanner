@@ -7,8 +7,12 @@ Note that if there's some data you'd like to see exposed, please open a Github i
 ## Index
 
 - [`export_current_factory`](#export_current_factory)
+- [`get_factories`](#get_factories)
+- [`export_factory`](#export_factory)
+- [`open_factory`](#open_factory)
 - [`export_preferences`](#export_preferences)
 - [`import_preferences`](#import_preferences)
+- [`fp_factory_changed`](#fp_factory_changed) (event)
 
 ## `export_current_factory`
 
@@ -16,12 +20,61 @@ Note that if there's some data you'd like to see exposed, please open a Github i
 
 This interface returns the given player's currently selected Factory as a portable table. This uses the same format as Factory Planner's export strings do, but also includes solver results such as machine counts, and products and ingredients.
 
-The interface expects a player index as an argument. If the player doesn't exist, hasn't been initialized yet, or has no factories, it returns `nil`. Otherwise, it returns the factory table (whose format is not documented here).
+The interface expects a player index as an argument. If the player doesn't exist, hasn't been initialized yet, or has no factories, it returns `nil`. Otherwise, it returns the factory table (whose format is not documented here). From `2.1.24` on, the table also contains the factory's `id`, which can be used with the interfaces below.
 
 ### Example
 
 ```lua
 local current_factory = remote.call("fp-interface", "export_current_factory", player.index})
+```
+
+## `get_factories`
+
+**Availability:** from `2.1.24`
+
+This interface returns a list of all of the given player's factories, in the order they appear in, including archived ones. Each factory is a table with the following fields:
+
+- `id`: The factory's ID, which stays the same for as long as the factory exists, even if it's renamed or moved to another district.
+- `name`: The factory's name, which can contain rich text.
+- `district`: The name of the district the factory is in.
+- `archived`: Whether the factory is archived.
+
+The interface expects a player index as an argument. If the player doesn't exist, or hasn't been initialized yet, it returns `nil`.
+
+### Example
+
+```lua
+for _, factory in pairs(remote.call("fp-interface", "get_factories", player.index)) do
+    game.print(factory.id .. ": " .. factory.name)
+end
+```
+
+## `export_factory`
+
+**Availability:** from `2.1.24`
+
+This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected.
+
+The interface expects a player index and a factory ID as arguments. If the player doesn't exist, hasn't been initialized yet, or the factory doesn't exist or belong to the player, it returns `nil`.
+
+### Example
+
+```lua
+local factory = remote.call("fp-interface", "export_factory", player.index, factory_id)
+```
+
+## `open_factory`
+
+**Availability:** from `2.1.24`
+
+This interface selects the given factory and shows it to the player, either in the main or the compact interface, depending on which one they're using.
+
+The interface expects a player index and a factory ID as arguments. It returns `true` if the factory was opened. It returns `false` if the player doesn't exist, hasn't been initialized yet, the factory doesn't exist or belong to the player, or if the player currently has a Factory Planner dialog open.
+
+### Example
+
+```lua
+remote.call("fp-interface", "open_factory", player.index, factory_id)
 ```
 
 ## `export_preferences`
@@ -50,4 +103,20 @@ The interface expects a player index as an argument. If the player doesn't exist
 
 ```lua
 remote.call("fp-interface", "import_preferences", player.index, {...}})
+```
+
+## `fp_factory_changed`
+
+**Availability:** from `2.1.24`
+
+This is a custom event that is raised whenever one of a player's factories changes. This includes recalculations after any edit, checking off a line as done, and saving changes to the factory's name or district. It's not raised when a factory is deleted, which can be detected by [`export_factory`](#export_factory) returning `nil`.
+
+The event data contains the `player_index` of the factory's owner and the `factory_id` of the factory that changed. It can be raised multiple times in quick succession, so it's best to only note which factories changed, and read them when their data is actually needed.
+
+### Example
+
+```lua
+script.on_event("fp_factory_changed", function(event)
+    changed_factories[event.factory_id] = true
+end)
 ```
