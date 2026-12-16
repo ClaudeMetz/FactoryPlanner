@@ -37,8 +37,16 @@ local function generate_metadata(player, factory)
 end
 
 ---@param tooltip LocalisedString
+---@param machine Machine?
+---@param player LuaPlayer?
 ---@return LocalisedString
-local function format_effects_tooltip(tooltip)
+local function format_effects_tooltip(tooltip, machine, player)
+    if machine and machine.proto.prototype_category == "lab" and player then
+        local modifier = player.force--[[@as LuaForce]].laboratory_speed_modifier
+        local research = {"fp.lab_research_speed", lib.format.number(1 + modifier, 4)}
+        tooltip = (#tooltip > 1) and {"", tooltip, "\n", research} or research
+    end
+
     if #tooltip > 1 then return {"", "\n\n", tooltip}
     else return "" end
 end
@@ -147,7 +155,8 @@ function builders.recipe(line_object, parent_flow, metadata, indent)
     local recipe_proto = relevant_line.recipe.proto
     local first_line = (note == nil) and {"fp.tt_title", recipe_proto.localised_name}
         or {"fp.tt_title_with_note", recipe_proto.localised_name, note}
-    local effects_section = (line_object.class == "Line") and format_effects_tooltip(relevant_line.effects_tooltip) or ""
+    local effects_section = (line_object.class == "Line") and
+        format_effects_tooltip(relevant_line.effects_tooltip, relevant_line.machine, metadata.player) or ""
     local tooltip = {"", first_line, status_line, effects_section}
     local style = "fflib_slot_button_" .. color
 
@@ -240,7 +249,8 @@ function builders.machine(line, parent_flow, metadata)
 
         local title_line = (not quality_proto.always_show) and {"fp.tt_title", machine_proto.localised_name}
             or {"fp.tt_title_with_note", machine_proto.localised_name, quality_proto.rich_text}
-        local tooltip = {"", title_line, tooltip_line, format_effects_tooltip(machine.effects_tooltip)}
+        local effects_section = format_effects_tooltip(machine.effects_tooltip, machine, metadata.player)
+        local tooltip = {"", title_line, tooltip_line, effects_section}
 
         local flags = {
             archived = metadata.archive_open,

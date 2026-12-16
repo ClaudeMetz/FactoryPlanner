@@ -5,6 +5,7 @@ Date: 00. 00. 0000
     - Added a button to the factory edit dialog to send a copy to other players, as a temporary step towards proper multiplayer support (#953)
   Changes:
     - The list of productivity boni in the utility dialog now only shows those relevant to the current factory (#944)
+    - Added indication of research speed multiplier to lab recipe tooltips
   Bugfixes:
 
 ---------------------------------------------------------------------------------------------------
