@@ -309,8 +309,9 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             local name_line = {"", title}
             local temperature_line = ""  ---@type LocalisedString
 
-            ---@class ActOnCompactItemTags
+            ---@class ActOnCompactItemTags: Tags
             ---@field line_id ObjectID
+            ---@field summary boolean?
             ---@field item_category "products" | "ingredients"
             ---@field item_index integer
             ---@field context "compact_dialog"
@@ -434,12 +435,117 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
 end
 
 
+---@class CompactSummaryItem
+---@field style string
+---@field proto FPItemPrototype
+---@field tags ActOnCompactItemTags
+---@field amount number?
+---@field secondary_amount number?
+---@field tooltip LocalisedString
+
+---@param player LuaPlayer
+---@param floor Floor
+---@param category "products" | "ingredients"
+---@return CompactSummaryItem[]
+local function prepare_summary_items(player, floor, category)
+    local items = {}
+    local note = {(category == "products") and "fp.pu_product" or "fp.pu_ingredient", 1}
+    for index, item in pairs(floor[category]) do
+        local proto = item.proto
+        if proto.special then goto skip_item end
+        local amount, number_tooltip, secondary_amount = item_views.process_item(player, proto, item.amount, nil)
+        if amount == -1 then goto skip_item end
+
+        local flags = {cursor=(proto.type ~= "entity"), factoriopedia=(lib.get_factoriopedia_proto(proto) ~= nil)}
+        ---@type ActOnCompactItemTags
+        local tags = {mod="fp", on_gui_click="act_on_compact_item", line_id=floor.id, summary=true,
+            item_category=category, item_index=index, context="compact_dialog", flags=flags}
+        local number_line = number_tooltip and {"", "\n", number_tooltip} or ""
+        local tooltip = {"", {"fp.tt_title_with_note", proto.localised_name, note}, number_line}
+        local style = (item.target_amount or 0) > 0 and "fflib_slot_button_green" or "fflib_slot_button_default"
+        table.insert(items, {proto=proto, tags=tags, style=style, amount=amount,
+            secondary_amount=secondary_amount, tooltip=tooltip})
+
+        ::skip_item::
+    end
+    return items
+end
+
+---@param player LuaPlayer
+---@param floor Floor
+local function refresh_compact_summary(player, floor)
+    local ui_state = lib.globals.ui_state(player)
+    local elements = ui_state.compact_elements
+    local pane = elements.summary_pane
+    pane.clear()
+
+    local products = prepare_summary_items(player, floor, "products")
+    local ingredients = prepare_summary_items(player, floor, "ingredients")
+    local has_items = #products + #ingredients > 0
+    local expanded = has_items and lib.globals.preferences(player).compact_ingredients
+    elements.summary_toggle.enabled = has_items
+    elements.summary_toggle.toggled = expanded
+    elements.summary_frame.visible = expanded
+    if not has_items then return end
+
+    local size = MAGIC_NUMBERS.item_button_size
+    local width = elements.compact_frame.style.maximal_width - 32  -- frame and summary padding
+    local both = #products > 0 and #ingredients > 0
+    local gap = both and 10 or 0  -- divider with 4px on each side
+
+    -- Find the fewest rows that fit, reserving scrollbar space after three rows
+    local max_rows, rows = 3, 0
+    local columns, product_columns, ingredient_columns
+    repeat
+        rows = rows + 1
+        if rows == max_rows + 1 then width = width - 16 end
+        width = math.max(width, (both and 2 or 1) * size + gap)
+        columns = math.min(#products + #ingredients, math.floor((width - gap) / size))
+        product_columns = math.ceil(#products / rows)
+        ingredient_columns = math.ceil(#ingredients / rows)
+    until product_columns + ingredient_columns <= columns
+
+    -- Split spare columns without reserving empty slots on either side
+    local spare = columns - product_columns - ingredient_columns
+    product_columns = math.min(#products, product_columns + math.floor(spare / 2))
+    ingredient_columns = math.min(#ingredients, columns - product_columns)
+    product_columns = columns - ingredient_columns
+
+    local flow = pane.add{type="flow", direction="horizontal"}
+    flow.style.horizontal_spacing = 2  -- two gaps per side with the spacers
+    flow.style.vertical_align = "top"
+    flow.style.width = width
+    pane.style.height = math.min(rows, max_rows) * size
+
+    ---@param items CompactSummaryItem[]
+    ---@param count integer
+    local function add_grid(items, count)
+        if #items == 0 then return end
+        local grid = flow.add{type="table", column_count=count, style="filter_slot_table"}
+        for _, item in ipairs(items) do
+            local button = grid.add{type="sprite-button", tags=item.tags, sprite=item.proto.sprite,
+                number=item.amount, secondary_number=item.secondary_amount, style=item.style,
+                mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+            ui_state.tooltips.compact_dialog[button.index] = item.tooltip
+            item_highlights.register(player, button, item.proto)
+        end
+    end
+
+    add_grid(products, product_columns)
+    if both then
+        flow.add{type="empty-widget", style="fflib_horizontal_pusher"}
+        local divider = flow.add{type="line", direction="vertical", style="fp_line_on_dark"}
+        divider.style.size = {2, rows * size}
+        flow.add{type="empty-widget", style="fflib_horizontal_pusher"}
+    end
+    add_grid(ingredients, ingredient_columns)
+end
+
 ---@param player LuaPlayer
 ---@param factory Factory
 local function refresh_compact_header(player, factory)
     local player_table = lib.globals.player_table(player)
     local compact_elements = player_table.ui_state.compact_elements
-    local tooltips = player_table.ui_state.tooltips.compact_dialog
 
     local attach_factory_products = player_table.preferences.attach_factory_products
     local factory_names, factory_ids, selected_index = {}, {}, 0
@@ -459,57 +565,7 @@ local function refresh_compact_header(player, factory)
     compact_elements.floor_up_button.enabled = (current_floor.level > 1)
     compact_elements.floor_top_button.enabled = (current_floor.level > 1)
 
-    local compact_ingredients = player_table.preferences.compact_ingredients
-    compact_elements.ingredient_toggle.toggled = compact_ingredients
-    compact_elements.ingredient_toggle.sprite = (compact_ingredients) and "fp_dropup" or "utility/dropdown"
-
-    local ingredients_frame = compact_elements.ingredients_frame
-    ingredients_frame.visible = compact_ingredients
-
-    ingredients_frame.clear()
-
-    local frame_width = compact_elements.compact_frame.style.maximal_width
-    local available_space = frame_width - (2*12)  -- 12px padding on both sides
-    local column_count = math.max(math.floor(available_space / 40), 1)
-    local padding = (available_space - (column_count * 40)) / 2
-    ingredients_frame.style.padding = {0, padding}
-
-    local item_frame = ingredients_frame.add{type="frame", style="slot_button_deep_frame"}
-    local table_items = item_frame.add{type="table", column_count=column_count, style="filter_slot_table"}
-
-    for index, ingredient in pairs(current_floor.ingredients) do
-        if ingredient.proto.special then goto skip_ingredient end
-        local amount, number_tooltip, secondary_amount
-        local proto = ingredient.proto
-        local flags = {
-            cursor = (proto.type ~= "entity"),
-            factoriopedia = (lib.get_factoriopedia_proto(proto) ~= nil)
-        }
-
-        ---@class ActOnCompactIngredientTags
-        ---@field floor_id ObjectID
-        ---@field item_index integer
-        ---@field context "compact_dialog"
-        ---@field flags GUIActionFlags
-        local tags = {mod="fp", on_gui_click="act_on_compact_ingredient", floor_id=current_floor.id, item_index=index,
-            context="compact_dialog", flags=flags}
-
-        amount, number_tooltip, secondary_amount = item_views.process_item(player, proto, ingredient.amount, nil)
-        if amount == -1 then goto skip_ingredient end  -- an amount of -1 means it was below the margin of error
-
-        local style = "fflib_slot_button_default"
-        local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""  ---@type LocalisedString
-        local tooltip = {"", {"fp.tt_title", proto.localised_name}, number_line}
-
-        local button = table_items.add{type="sprite-button", tags=tags, sprite=proto.sprite, number=amount,
-            secondary_number=secondary_amount, style=style, mouse_button_filter={"left-and-right"},
-            raise_hover_events=true}
-        tooltips[button.index] = tooltip
-
-        item_highlights.register(player, button, proto)
-
-        ::skip_ingredient::
-    end
+    refresh_compact_summary(player, current_floor)
 end
 
 ---@param player LuaPlayer
@@ -597,7 +653,7 @@ local function build_compact_factory(player)
     local flow_views = container_views.add{type="flow", direction="horizontal"}
     compact_elements["views_flow"] = flow_views
 
-    local line = subheader.add{type="line", direction="horizontal"}
+    local line = subheader.add{type="line", direction="horizontal", style="fp_line_on_dark"}
     line.style.padding = {2, 0, 6, 0}
 
     -- Flow navigation
@@ -633,17 +689,20 @@ local function build_compact_factory(player)
 
     flow_navigation.add{type="empty-widget", style="fflib_horizontal_pusher"}
 
-    local button_ingredients = flow_navigation.add{type="sprite-button", auto_toggle=true,
-        tooltip={"fp.compact_toggle_ingredients"}, tags={mod="fp", on_gui_click="toggle_compact_ingredients"},
+    local button_summary = flow_navigation.add{type="sprite-button", sprite="fp_inputs_outputs", auto_toggle=true,
+        tooltip={"fp.compact_toggle_summary"}, tags={mod="fp", on_gui_click="toggle_compact_summary"},
         style="fp_sprite-button_rounded_icon", mouse_button_filter={"left"}}
-    button_ingredients.style.padding = 0
-    button_ingredients.style.left_margin = 8
-    compact_elements["ingredient_toggle"] = button_ingredients
+    button_summary.style.left_margin = 8
+    compact_elements["summary_toggle"] = button_summary
 
-    -- Ingredients frame
-    local ingredients_frame = content_flow.add{type="frame", direction="vertical",
-        style="inside_deep_frame"}
-    compact_elements["ingredients_frame"] = ingredients_frame
+    -- Floor summary
+    local summary_frame = content_flow.add{type="frame", direction="vertical", style="inside_deep_frame"}
+    summary_frame.style.padding = 4
+    compact_elements["summary_frame"] = summary_frame
+
+    local summary_pane = summary_frame.add{type="scroll-pane", style="fflib_naked_scroll_pane_no_padding"}
+    summary_pane.style.horizontally_stretchable = true
+    compact_elements["summary_pane"] = summary_pane
 
     -- Production table
     local production_frame = content_flow.add{type="frame", direction="vertical",
@@ -669,27 +728,6 @@ end
 local function change_floor(player, destination)
     if lib.context.ascend_floors(player, destination) then
         refresh_compact_factory(player)
-    end
-end
-
----@param player LuaPlayer
----@param tags ActOnCompactIngredientTags
----@param action string
-local function handle_ingredient_click(player, tags, action)
-    local floor = OBJECT_INDEX[tags.floor_id]  ---@as Floor
-    local item = floor.ingredients[tags.item_index]  ---@as SimpleItem
-
-    if action == "pipette" then
-        lib.cursor.pipette_item(player, item.proto)
-
-    elseif action == "filter_entity" then
-        lib.cursor.filter_entity(player, item.proto)
-
-    elseif action == "put_into_combinator" then
-        lib.cursor.put_into_combinator(player, item.proto, item.amount)
-
-    elseif action == "factoriopedia" or action == "prototype_explorer" then
-        lib.open_prototype_gui(player, item.proto, action)
     end
 end
 
@@ -768,7 +806,9 @@ local function handle_item_click(player, tags, action)
         local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
         local item_list = (tags.flags.catalyst) and line--[[@as Line]].recipe.catalysts or line
         item = item_list[tags.item_category]--[[@cast -nil]][tags.item_index]  ---@as SimpleItem
-        if tags.flags.catalyst then
+        if tags.summary then
+            amount = item.amount
+        elseif tags.flags.catalyst then
             amount = item.amount * line--[[@as Line]].production_ratio
         elseif tags.flags.target then
             amount = item.target_amount or 0
@@ -825,27 +865,14 @@ factory_listeners.gui = {
             end
         },
         {
-            name = "toggle_compact_ingredients",
+            name = "toggle_compact_summary",
             handler = function(player, _, _)
                 local preferences = lib.globals.preferences(player)
                 preferences.compact_ingredients = not preferences.compact_ingredients
 
                 local compact_elements = lib.globals.ui_state(player).compact_elements
-                local sprite = (preferences.compact_ingredients) and "fp_dropup" or "utility/dropdown"
-                compact_elements.ingredient_toggle.sprite = sprite
-                compact_elements.ingredients_frame.visible = preferences.compact_ingredients
+                compact_elements.summary_frame.visible = preferences.compact_ingredients
             end
-        },
-        {
-            name = "act_on_compact_ingredient",
-            actions_table = {
-                filter_entity = {shortcut="left", core=true, enable=lib.actions.can_filter_entity},
-                pipette = {input="pipette", enable=lib.actions.can_pipette},
-                put_into_combinator = {input="put_into_combinator", enable=lib.actions.can_put_into_combinator},
-                factoriopedia = {shortcut="alt-left", enable=lib.actions.can_open_factoriopedia},
-                prototype_explorer = {show=lib.actions.show_prototype_explorer}
-            },
-            handler = handle_ingredient_click
         },
         {
             name = "act_on_compact_recipe",

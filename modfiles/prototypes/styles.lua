@@ -94,6 +94,24 @@ styles["fp_flow_temperature_defaults"] = {
     width = 125
 }
 
+local function line_on_dark_sprite(width, height)
+    return {
+        filename = "__factoryplanner__/graphics/white_square.png",
+        position = {3, 3},
+        size = {width, height},
+        tint = {0.5, 0.5, 0.5}
+    }
+end
+
+styles["fp_line_on_dark"] = {
+    type = "line_style",
+    border = {
+        border_width = 2,
+        vertical_line = line_on_dark_sprite(2, 1),
+        horizontal_line = line_on_dark_sprite(1, 2)
+    }
+}
+
 styles["fp_table_production"] = {
     type = "table_style",
     odd_row_graphical_set = {
