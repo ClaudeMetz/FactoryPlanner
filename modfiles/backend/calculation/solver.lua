@@ -85,7 +85,7 @@ local function resolve_machine_requirements(factory)
             for category, items in pairs(recipe_items) do
                 for _, item in pairs(items) do
                     local name = (category == "ingredient") and line.recipe:get_name_with_temperature(item) or item.name
-                    local key = item.type .. "/" .. name
+                    local key = structures.pack_item({name=name, type=item.type})
                     first_lines[category][key] = first_lines[category][key] or line.id
                 end
             end
