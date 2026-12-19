@@ -2,7 +2,14 @@
 Version: 0.00.00
 Date: 00. 00. 0000
   Features:
+    - Re-added configuring a recipe to use a fixed amount of machines (#918)
+    - Added a button to the factory edit dialog to send a copy to other players, as a temporary step towards proper multiplayer support (#953)
+    - Added floor products to the compact dialog ingredients foldout (#929)
+    - Added required yield percentage to infinite resource-type recipes
   Changes:
+    - Reworked button colors and tooltips for the recipe table to be more helpful and consistent (#962)
+    - The list of productivity boni in the utility dialog now only shows those relevant to the current factory (#944)
+    - Added indication of research speed multiplier to lab recipe tooltips
   Bugfixes:
 
 ---------------------------------------------------------------------------------------------------

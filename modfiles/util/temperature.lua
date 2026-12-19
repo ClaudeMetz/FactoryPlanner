@@ -40,6 +40,8 @@ function _temperature.generate_data(ingredient, exclusive_minimum, exclusive_max
         annotation = {"fp.min_temperature", shown_min}
     elseif not shown_min and shown_max then
         annotation = {"fp.max_temperature", shown_max}
+    elseif shown_min and shown_min == shown_max then
+        annotation = {"fp.temperature_value", shown_min}
     elseif shown_min and shown_max then
         annotation = {"fp.min_max_temperature", shown_min, shown_max}
     end
@@ -57,7 +59,7 @@ function _temperature.generate_data(ingredient, exclusive_minimum, exclusive_max
     end
 
     return {
-        annotation = {"", " ", annotation}--[[@as LocalisedString]],
+        annotation = annotation--[[@as LocalisedString?]],
         applicable_values = applicable_values
     }
 end

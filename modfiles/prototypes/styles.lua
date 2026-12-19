@@ -94,6 +94,24 @@ styles["fp_flow_temperature_defaults"] = {
     width = 125
 }
 
+local function line_on_dark_sprite(width, height)
+    return {
+        filename = "__factoryplanner__/graphics/white_square.png",
+        position = {3, 3},
+        size = {width, height},
+        tint = {0.5, 0.5, 0.5}
+    }
+end
+
+styles["fp_line_on_dark"] = {
+    type = "line_style",
+    border = {
+        border_width = 2,
+        vertical_line = line_on_dark_sprite(2, 1),
+        horizontal_line = line_on_dark_sprite(1, 2)
+    }
+}
+
 styles["fp_table_production"] = {
     type = "table_style",
     odd_row_graphical_set = {
@@ -271,7 +289,12 @@ styles["fp_button_list_search_match"] = {
     }
 }
 
-for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+local teal = table.deepcopy(styles.fflib_slot_button_cyan)
+teal.default_graphical_set.base.tint = {0.95, 0.82, 0.82}
+teal.disabled_graphical_set.base.tint = teal.default_graphical_set.base.tint
+styles.fflib_slot_button_teal = teal
+
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "teal", "blue", "purple", "pink"} do
     local name = "fflib_slot_button_" .. color
     for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
         local outlined = {type="button_style", parent=name}

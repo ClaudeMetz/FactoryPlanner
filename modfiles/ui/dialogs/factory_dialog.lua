@@ -5,6 +5,33 @@
 
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
+local function send_factory(player)
+    local modal_data = lib.globals.modal_data(player)  ---@as FactoryDialogModalData
+    local factory = modal_data.factory  ---@as Factory
+    local dropdown = modal_data.modal_elements.recipient_dropdown  ---@as LuaGuiElement
+    local send_all = dropdown.selected_index == #dropdown.items
+    local name = dropdown.items[dropdown.selected_index]
+
+    for _, recipient in pairs(player.force--[[@as LuaForce]].players) do
+        if recipient.index ~= player.index and (send_all or recipient.name == name) then
+            local district = lib.context.get(recipient, "District")  ---@as District
+            local clone = factory:clone(recipient)
+            district:insert(clone)
+            solver.update(recipient, clone, true)
+
+            if not lib.context.get(recipient, "Factory") then
+                lib.context.set(recipient, clone)
+                lib.gui.run_refresh(recipient, "all")
+            else
+                lib.gui.run_refresh(recipient, "factory_list")
+                lib.gui.run_refresh(recipient, "districts_box")
+            end
+            if compact_dialog.is_in_focus(recipient) then lib.gui.run_refresh(recipient, "compact_factory") end
+        end
+    end
+end
+
+---@param player LuaPlayer
 ---@param modal_data FactoryDialogModalData
 local function open_factory_dialog(player, modal_data)
     local id = modal_data.factory_id
@@ -38,6 +65,31 @@ local function open_factory_dialog(player, modal_data)
         local dropdown_district = table_content.add{type="drop-down", items=district_names,
             selected_index=this_district_index, enabled=enable}
         modal_data.modal_elements["district_dropdown"] = dropdown_district
+
+        local player_names = {}
+        for _, recipient in pairs(player.force--[[@as LuaForce]].players) do
+            if recipient.index ~= player.index then table.insert(player_names, recipient.name) end
+        end
+        if #player_names == 0 then return end
+        table.sort(player_names)
+
+        content_frame.add{type="line", direction="horizontal"}.style.margin = {8, 0}
+        local flow_send = content_frame.add{type="flow", direction="horizontal"}
+        flow_send.style.vertical_align = "center"
+        flow_send.style.horizontal_spacing = 8
+        flow_send.style.horizontally_stretchable = true
+        flow_send.add{type="label", caption={"fp.info_label", {"fp.factory_dialog_send_to"}},
+            tooltip={"fp.factory_dialog_send_tt"}}.style.right_margin = 8
+
+        local dropdown_recipient = flow_send.add{type="drop-down", items=player_names, selected_index=1}
+        dropdown_recipient.add_item({"fp.factory_dialog_all_players"})
+        dropdown_recipient.style.horizontally_stretchable = true
+        modal_data.modal_elements["recipient_dropdown"] = dropdown_recipient
+
+        local button_send = flow_send.add{type="button", caption={"fp.factory_dialog_send"},
+            tooltip={"fp.factory_dialog_send_tt"}, mouse_button_filter={"left"},
+            tags={mod="fp", on_gui_click="send_factory"}}
+        button_send.style.minimal_width = 0
     end
 end
 
@@ -84,6 +136,12 @@ end
 local listeners = {}  ---@type ListenerDefinitions
 
 listeners.gui = {
+    on_gui_click = {
+        {
+            name = "send_factory",
+            handler = send_factory
+        }
+    },
     on_gui_confirmed = {
         {
             name = "factory_name",

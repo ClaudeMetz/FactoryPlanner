@@ -2,6 +2,7 @@
 ---@field recalculate boolean
 ---@field required_items ComponentItem[]
 ---@field factory_index ObjectID[]
+---@field productivity_recipes table<string, boolean>
 
 ---@alias ComponentItem {name: string, quality: string, required_amount: integer, missing_amount: number}
 
@@ -11,15 +12,14 @@
 -- Adds a box with title and optional scope switch for the given type of utility
 ---@param player LuaPlayer
 ---@param modal_elements table
----@param parent_name "content_frame" | "secondary_frame"
 ---@param type UtilityBoxType
 ---@param show_tooltip boolean
 ---@param show_switch boolean
 ---@return LuaGuiElement bordered_frame
 ---@return LuaGuiElement flow_custom
 ---@return LuaGuiElement? scope_switch
-local function add_utility_box(player, modal_elements, parent_name, type, show_tooltip, show_switch)
-    local bordered_frame = modal_elements[parent_name].add{type="frame", direction="vertical",
+local function add_utility_box(player, modal_elements, type, show_tooltip, show_switch)
+    local bordered_frame = modal_elements.content_frame.add{type="frame", direction="vertical",
         style="fp_frame_bordered_stretch"}
     modal_elements[type .. "_box"] = bordered_frame
 
@@ -75,10 +75,13 @@ end
 
 
 local utility_structures = {}
+local SLOT_SIZE = 40
+local COMPONENTS_PER_ROW = 8
 
 ---@param player LuaPlayer
 ---@param modal_data UtilityDialogModalData
-function utility_structures.components(player, modal_data)
+---@param inventory_only boolean?
+function utility_structures.components(player, modal_data, inventory_only)
     local preferences = lib.globals.preferences(player)
     local scope = preferences.utility_scopes.components
     local skip_done = (preferences.done_column == true)
@@ -86,7 +89,7 @@ function utility_structures.components(player, modal_data)
 
     if modal_elements.components_box == nil then
         local components_box, custom_flow, scope_switch = add_utility_box(player, modal_elements,
-            "content_frame", "components", true, true)
+            "components", true, true)
         modal_elements.components_box = components_box
         modal_elements.scope_switch = scope_switch
 
@@ -104,15 +107,18 @@ function utility_structures.components(player, modal_data)
         modal_elements.request_button = action_button("item/logistic-robot", "utility_request_items")
 
         local table_components = components_box.add{type="table", column_count=2}
-        table_components.style.horizontal_spacing = 24
+        table_components.style.horizontal_spacing = 8
         table_components.style.vertical_spacing = 8
 
         ---@param type "machine" | "module"
         local function add_component_row(type)
-            table_components.add{type="label", caption={"fp.pu_" .. type, 2}, style="semibold_label"}
+            local label = table_components.add{type="label", caption={"fp.pu_" .. type, 2}, style="semibold_label"}
 
-            local flow = table_components.add{type="flow", direction="horizontal"}
-            modal_elements["components_" .. type .. "_flow"] = flow
+            local frame = table_components.add{type="frame", style="fp_frame_light_slots"}
+            frame.style.width = COMPONENTS_PER_ROW * SLOT_SIZE
+            frame.style.minimal_height = SLOT_SIZE
+            modal_elements["components_" .. type .. "_table"] = frame.add{type="table",
+                column_count=COMPONENTS_PER_ROW, style="filter_slot_table"}
         end
 
         add_component_row("machine")
@@ -126,16 +132,14 @@ function utility_structures.components(player, modal_data)
     local any_missing_items = false
 
     ---@param type "machine" | "module"
-    local function refresh_component_flow(type)
-        local component_row = modal_elements["components_" .. type .. "_flow"]
-        component_row.clear()
+    local function refresh_component_table(type)
+        local table_components = modal_elements["components_" .. type .. "_table"]
+        if not inventory_only then table_components.clear() end
 
         local main_inventory = player.get_main_inventory()
         local queued_amounts = queued_craft_amounts(player)
-        local frame_components = component_row.add{type="frame", direction="horizontal", style="fp_frame_light_slots"}
-        local table_components = frame_components.add{type="table", column_count=8, style="filter_slot_table"}
 
-        for _, component in pairs(component_data[type .. "s"]) do  ---@cast component ComponentDataSet
+        for key, component in pairs(component_data[type .. "s"]) do  ---@cast component ComponentDataSet
             if component.amount > 0 then
                 local proto, quality_proto, required_amount = component.proto, component.quality_proto, component.amount
                 ---@type ItemIDAndQualityIDPair
@@ -164,34 +168,36 @@ function utility_structures.components(player, modal_data)
 
                 local title_line = (not quality_proto.always_show) and {"fp.tt_title", proto.localised_name}
                     or {"fp.tt_title_with_note", proto.localised_name, quality_proto.rich_text}
-                local queued_line = (amount_queued > 0) and {"fp.components_queued_tt", amount_queued} or ""
+                local breakdown = (amount_queued > 0) and {"fp.components_breakdown_tt", amount_in_inventory, amount_queued} or ""
                 local handcraft_line = (normal_quality) and {"fp.components_handcraft_tt"} or ""
-                local tooltip = {"", {"fp.components_needed_tt", title_line, amount_in_inventory, required_amount},
-                    queued_line, handcraft_line}
+                local tooltip = {"", {"fp.components_required_tt", title_line, amount_covered, required_amount},
+                    breakdown, handcraft_line}
 
-                ---@class UtilityCraftItemsTags
-                ---@field item_name string
-                ---@field quality string
-                ---@field required_amount integer
-                local tags = {mod="fp", on_gui_click="utility_craft_items", item_name=proto.name,
-                    quality=quality_proto.name, required_amount=required_amount}
-                table_components.add{type="sprite-button", tags=tags, sprite=("item/" .. proto.name),
-                    number=required_amount, secondary_number=amount_in_inventory,
-                    tooltip=tooltip, quality=quality_proto.name, style=button_style,
-                    mouse_button_filter={"left-and-right"}}
+                if inventory_only then
+                    -- Keep the button alive between mouse-down and mouse-up
+                    local button = table_components[key]
+                    button.secondary_number = amount_covered
+                    button.tooltip = tooltip
+                    button.style = button_style
+                else
+                    ---@class UtilityCraftItemsTags
+                    ---@field item_name string
+                    ---@field quality string
+                    ---@field required_amount integer
+                    local tags = {mod="fp", on_gui_click="utility_craft_items", item_name=proto.name,
+                        quality=quality_proto.name, required_amount=required_amount}
+                    table_components.add{type="sprite-button", name=key, tags=tags, sprite=("item/" .. proto.name),
+                        number=required_amount, secondary_number=amount_covered,
+                        tooltip=tooltip, quality=quality_proto.name, style=button_style,
+                        mouse_button_filter={"left-and-right"}}
+                end
             end
-        end
-
-        if not next(table_components.children_names) then
-            frame_components.visible = false
-            local label = component_row.add{type="label", caption={"fp.no_components_needed", {"fp.pl_" .. type, 2}}}
-            label.style.margin = {10, 0}
         end
     end
 
     modal_data.required_items = {}  -- a flat structure works because there is no overlap between machines and modules
-    refresh_component_flow("machine")
-    refresh_component_flow("module")
+    refresh_component_table("machine")
+    refresh_component_table("module")
 
     local no_items_necessary = {"fp.utility_no_items_necessary", {"fp.pl_" .. scope:lower(), 1}}
 
@@ -210,9 +216,10 @@ end
 ---@param modal_data UtilityDialogModalData
 function utility_structures.blueprints(player, modal_data)
     local modal_elements = modal_data.modal_elements
-    local blueprints_box = add_utility_box(player, modal_elements, "content_frame", "blueprints", true, false)
+    local blueprints_box = add_utility_box(player, modal_elements, "blueprints", true, false)
     blueprints_box.style.margin = {4, 0}
     local flow_blueprints = blueprints_box.add{type="flow", direction="horizontal"}
+    flow_blueprints.style.horizontal_spacing = 0
 
     -- Disable all actions besides transfer (trash is disabled by default)
     local inventory_blueprints = flow_blueprints.add{type="inventory", slots_per_row=MAGIC_NUMBERS.blueprint_limit,
@@ -220,6 +227,8 @@ function utility_structures.blueprints(player, modal_data)
         handle_open_item=false, handle_open_mod_item=false}
 
     local factory = lib.context.get(player, "Factory")  ---@as Factory
+    -- Let the inventory background draw one empty slot before the button
+    inventory_blueprints.style.width = (MAGIC_NUMBERS.blueprint_limit + 1) * SLOT_SIZE
     inventory_blueprints.inventory = factory.blueprints_inventory
 
     local button_blueprints = flow_blueprints.add{type="sprite-button", sprite="item/blueprint",
@@ -231,33 +240,51 @@ end
 ---@param player LuaPlayer
 ---@param modal_data UtilityDialogModalData
 function utility_structures.notes(player, modal_data)
-    local utility_box = add_utility_box(player, modal_data.modal_elements, "content_frame", "notes", false, false)
+    local utility_box = add_utility_box(player, modal_data.modal_elements, "notes", false, false)
 
     local notes = lib.context.get(player, "Factory")--[[@as Factory]].notes
     local text_box = utility_box.add{type="text-box", text=notes,
         tags={mod="fp", on_gui_text_changed="factory_notes"}}
     text_box.style.vertically_stretchable = true
-    text_box.style.minimal_height = 320
-    text_box.style.width = 400
+    text_box.style.height = 250
+    text_box.style.maximal_width = 0  -- remove the default textbox width limit
+    text_box.style.horizontally_stretchable = true
     text_box.word_wrap = true
+end
+
+---@param floor Floor
+---@param force LuaForce
+---@param recipes table<string, boolean>
+local function collect_productivity_recipes(floor, force, recipes)
+    for line in floor:iterator() do
+        if line.class == "Floor" then  ---@cast line Floor
+            collect_productivity_recipes(line, force, recipes)
+        else
+            local name = line.recipe:get_productivity_recipe()
+            if name and PRODUCTIVITY_RECIPES[name] and not recipes[name] then
+                local recipe = force.recipes[name]
+                if not recipe or recipe.enabled then recipes[name] = true end
+            end
+        end
+    end
 end
 
 ---@param player LuaPlayer
 ---@param modal_data UtilityDialogModalData
 function utility_structures.productivity_boni(player, modal_data)
     local current_factory = lib.context.get(player, "Factory")  ---@as Factory
-    local attach_factory_products = lib.globals.preferences(player).attach_factory_products
-
+    ---@cast player.force LuaForce
     if not modal_data.modal_elements["productivity_boni_table"] then
-        local boni_box = add_utility_box(player, modal_data.modal_elements, "secondary_frame",
+        modal_data.productivity_recipes = {}
+        collect_productivity_recipes(current_factory.top_floor, player.force, modal_data.productivity_recipes)
+        if not next(modal_data.productivity_recipes) then return end
+
+        local boni_box, custom_flow = add_utility_box(player, modal_data.modal_elements,
             "productivity_boni", true, false)
+        boni_box.style.top_margin = 4
+        custom_flow.style.right_margin = 0
 
-        local flow_import = boni_box.add{type="flow", direction="horizontal"}
-        flow_import.style.vertical_align = "center"
-        flow_import.style.bottom_margin = 8
-        flow_import.add{type="label", caption={"fp.import_from"}, style="bold_label"}
-        flow_import.add{type="empty-widget", style="fflib_horizontal_pusher"}
-
+        local attach_factory_products = lib.globals.preferences(player).attach_factory_products
         local factory_names = {}
         modal_data.factory_index = {}  -- used to find the factory later
         for factory in current_factory.parent:iterator() do
@@ -267,34 +294,56 @@ function utility_structures.productivity_boni(player, modal_data)
                 table.insert(modal_data.factory_index, factory.id)  -- will match dropdown index
             end
         end
-        local enabled = (#factory_names > 0)
-        local dropdown_factory = flow_import.add{type="drop-down", items=factory_names, enabled=enabled}
-        dropdown_factory.style.maximal_width = 225
-        modal_data.modal_elements["factory_dropdown"] = dropdown_factory
+        if #factory_names > 0 then
+            local import_button = custom_flow.add{type="sprite-button", sprite="utility/import",
+                tooltip={"fp.import_from_tt"}, style="tool_button", mouse_button_filter={"left"},
+                tags={mod="fp", on_gui_click="toggle_productivity_import"}}
+            import_button.style.size = 24
+            import_button.style.padding = 1
+            modal_data.modal_elements.import_button = import_button
 
-        flow_import.add{type="sprite-button", tags={mod="fp", on_gui_click="import_productivity_boni"},
-            style="fflib_tool_button_light_green", tooltip={"fp.import_from_tt"}, enabled=enabled,
-            sprite="utility/check_mark", mouse_button_filter={"left"}}
+            local import_section = boni_box.add{type="flow", direction="vertical", visible=false}
+            import_section.style.horizontally_stretchable = true
+            modal_data.modal_elements.import_section = import_section
 
-        local table = boni_box.add{type="table", column_count=3}
-        table.style.column_alignments--[[@cast -nil]][2] = "center"
-        table.style.column_alignments--[[@cast -nil]][3] = "center"
-        table.style.horizontal_spacing = 16
-        modal_data.modal_elements["productivity_boni_table"] = table
+            local flow_import = import_section.add{type="flow", direction="horizontal"}
+            flow_import.style.vertical_align = "center"
+            flow_import.add{type="empty-widget", style="fflib_horizontal_pusher"}
+            flow_import.add{type="label", caption={"fp.import_from"}}.style.right_margin = 4
 
-        boni_box.add{type="empty-widget", style="fflib_vertical_pusher"}
+            local dropdown_factory = flow_import.add{type="drop-down", items=factory_names, selected_index=1}
+            dropdown_factory.style.maximal_width = 200
+            modal_data.modal_elements["factory_dropdown"] = dropdown_factory
+
+            flow_import.add{type="sprite-button", tags={mod="fp", on_gui_click="import_productivity_boni"},
+                style="fflib_tool_button_light_green", tooltip={"fp.import_from_tt"},
+                sprite="utility/check_mark", mouse_button_filter={"left"}}
+
+            import_section.add{type="line", direction="horizontal"}.style.margin = {4, 0}
+        end
+
+        local reset_button = custom_flow.add{type="sprite-button", sprite="utility/reset",
+            tooltip={"fp.reset_toggle_tt"}, style="tool_button_red", mouse_button_filter={"left"},
+            tags={mod="fp", on_gui_click="reset_productivity_boni"}}
+        reset_button.style.size = 24
+        reset_button.style.padding = 1
+
+        local bonus_table = boni_box.add{type="table", column_count=3}
+        bonus_table.style.column_alignments--[[@cast -nil]][2] = "center"
+        bonus_table.style.column_alignments--[[@cast -nil]][3] = "center"
+        bonus_table.style.horizontal_spacing = 16
+        modal_data.modal_elements["productivity_boni_table"] = bonus_table
     end
     local table = modal_data.modal_elements["productivity_boni_table"]
     table.clear()
 
-    table.add{type="label", caption={"fp.pu_recipe", 1}, style="bold_label"}
+    local recipe_header = table.add{type="label", caption={"fp.pu_recipe", 1}, style="bold_label"}
+    recipe_header.style.horizontally_stretchable = true
     table.add{type="label", caption={"fp.current"}, style="bold_label"}
     table.add{type="label", caption={"fp.custom"}, style="bold_label"}
 
-    ---@cast player.force LuaForce
-    local force_recipes = player.force.recipes
     for recipe_name, _ in pairs(PRODUCTIVITY_RECIPES) do
-        if not force_recipes[recipe_name] or force_recipes[recipe_name].enabled then
+        if modal_data.productivity_recipes[recipe_name] then
             local caption
             if recipe_name == "custom-mining" then
                 caption = {"", "[img=fp_mining_productivity]  ", {"fp.mining_recipes"}}
@@ -303,7 +352,7 @@ function utility_structures.productivity_boni(player, modal_data)
             else
                 caption = {"", "[recipe=" .. recipe_name .. "]  ", prototypes.recipe[recipe_name].localised_name}
             end
-            table.add{type="label", caption=caption}.style.width = 250
+            table.add{type="label", caption=caption}.style.horizontally_stretchable = true
 
             local recipe_productivity = lib.effects.get_recipe_productivity(player.force, recipe_name)
             local percentage = recipe_productivity * 100 / MAGIC_NUMBERS.effect_precision
@@ -534,7 +583,7 @@ local function handle_inventory_change(player)
     local ui_state = lib.globals.ui_state(player)
 
     if ui_state.modal_dialog_type == "utility" then
-        utility_structures.components(player, ui_state.modal_data--[[@as UtilityDialogModalData]])
+        utility_structures.components(player, ui_state.modal_data--[[@as UtilityDialogModalData]], true)
     end
 end
 
@@ -555,20 +604,40 @@ end
 
 
 ---@param player LuaPlayer
+local function toggle_productivity_import(player)
+    local elements = lib.globals.modal_elements(player)
+    local flow = elements.import_section
+    flow.visible = not flow.visible
+    elements.import_button.toggled = flow.visible
+end
+
+---@param player LuaPlayer
 local function import_productivity_boni(player, _, _)
     local modal_data = lib.globals.modal_data(player)  ---@as UtilityDialogModalData
     local selected_index = modal_data.modal_elements.factory_dropdown.selected_index
     local factory_id = modal_data.factory_index[selected_index]  ---@as ObjectID
     local export_factory = OBJECT_INDEX[factory_id]  ---@as Factory
-    if not export_factory then return end  -- dropdown starts blank
 
     local import_factory = lib.context.get(player, "Factory")  ---@as Factory
     import_factory.productivity_boni = lib.flib.deep_copy(export_factory.productivity_boni)
 
+    toggle_productivity_import(player)
     utility_structures.productivity_boni(player, modal_data)
     modal_data.recalculate = true
 
     lib.cursor.create_flying_text(player, {"fp.utility_productivity_imported"})
+end
+
+---@param player LuaPlayer
+local function reset_productivity_boni(player)
+    local modal_data = lib.globals.modal_data(player)  ---@as UtilityDialogModalData
+    local factory = lib.context.get(player, "Factory")  ---@as Factory
+    for name in pairs(modal_data.productivity_recipes) do
+        factory.productivity_boni[name] = nil
+    end
+
+    utility_structures.productivity_boni(player, modal_data)
+    modal_data.recalculate = true
 end
 
 ---@param player LuaPlayer
@@ -586,13 +655,10 @@ end
 ---@param player LuaPlayer
 ---@param modal_data UtilityDialogModalData
 local function open_utility_dialog(player, modal_data)
-    -- Left side
     utility_structures.components(player, modal_data)
+    utility_structures.productivity_boni(player, modal_data)
     utility_structures.blueprints(player, modal_data)
     utility_structures.notes(player, modal_data)
-
-    -- Right side
-    utility_structures.productivity_boni(player, modal_data)
 end
 
 ---@param player LuaPlayer
@@ -625,8 +691,16 @@ listeners.gui = {
             handler = handle_item_handcraft
         },
         {
+            name = "toggle_productivity_import",
+            handler = toggle_productivity_import
+        },
+        {
             name = "import_productivity_boni",
             handler = import_productivity_boni
+        },
+        {
+            name = "reset_productivity_boni",
+            handler = reset_productivity_boni
         }
     },
     on_gui_switch_state_changed = {
@@ -665,13 +739,11 @@ listeners.dialog = {
     dialog = "utility",
     metadata = function(_)
         return {
-            caption = {"fp.utilities"},
-            secondary_frame = true
+            caption = {"fp.utilities"}
         }  ---@as ModalDialogSettings
     end,
     open = open_utility_dialog,
     close = close_utility_dialog
 }
-
 
 return { listeners }

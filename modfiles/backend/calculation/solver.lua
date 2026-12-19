@@ -60,8 +60,18 @@ local function line_ingredients(recipe)
     return ingredients
 end
 
+-- Subfloors are solved per machine of their defining recipe, then scaled by the parent
+---@param line Line
+---@return boolean
+function solver.can_fix_machine_count(line)
+    local floor = line.parent
+    return line.recipe.proto.energy > MINIMUM_ENERGY
+        and (floor.level == 1 or (floor.level == 2 and floor.first == line))
+end
+
 ---@class MachineRequirement
 ---@field count number
+---@field from_machine boolean?
 
 -- Resolve the first usable match in displayed order, including subfloors' defining recipes
 ---@param factory Factory
@@ -74,7 +84,7 @@ local function resolve_machine_requirements(factory)
 
         -- Skip over lines that are blocked or don't calculate machine counts at all
         local blocker = line:get_blocker()
-        if line.recipe.proto.energy > MINIMUM_ENERGY and (not blocker or blocker == "disabled") then
+        if solver.can_fix_machine_count(line) and (not blocker or blocker == "disabled") then
             ---@cast line.recipe.quality_proto FPQualityPrototype?
             local recipe_items = {product=line.recipe.products, ingredient=line.recipe.ingredients}
             for category, items in pairs(recipe_items) do
@@ -119,7 +129,7 @@ end
 ---@param player LuaPlayer
 ---@param factory Factory
 ---@param line Line
----@param requirement MachineRequirement
+---@param requirement MachineRequirement?
 ---@return LineData
 local function generate_line_data(player, factory, line, requirement)
     local products = {}  ---@type SolverMap
@@ -219,7 +229,6 @@ local function generate_line_data(player, factory, line, requirement)
 
         -- Get emissions
         if pollutant_type then
-
             local fuel_multiplier = fuel_proto and fuel_proto.emissions_multiplier or 1
             local pollution_multiplier = 1 + (line.total_effects.pollution / MAGIC_NUMBERS.effect_precision)
             local total_multiplier = fuel_multiplier * pollution_multiplier * recipe_proto.emissions_multiplier
@@ -390,6 +399,27 @@ local function generate_line_data_from_result(factory_data, floor_id, subfloor_r
     }
 end
 
+--- Use unscaled flows so lines with zero current demand still have dependencies
+---@param player LuaPlayer
+---@param factory Factory
+---@param line_object LineObject
+---@return SolverMap products
+---@return SolverMap ingredients
+function solver.get_line_flows(player, factory, line_object)
+    if line_object.class == "Floor" then
+        local result = line_object.solver_result_cache
+        if result and result.status == "solved" then
+            return result.products, result.ingredients
+        end
+    else  ---@cast line_object Line
+        if line_object:get_blocker() then return {}, {} end
+        local data = generate_line_data(player, factory, line_object)
+        return data.products, data.ingredients
+    end
+
+    return {}, {}
+end
+
 ---@class FloorData
 ---@field id ObjectID
 ---@field level integer
@@ -443,11 +473,16 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
             for k, v in pairs (subfloor_floor_map) do floor_data_map[k] = v end
             for k, v in pairs (subfloor_line_map) do line_data_map[k] = v end
         else  -- Line
-            local requirement = machine_requirements[line_object.id]
             if line_object:get_blocker() then
                 -- A blocked defining recipe disables the entire subtree
                 if line_object == floor.first and floor.level > 1 then break end
             else
+                local requirement = machine_requirements[line_object.id]
+                local fixed_count = line_object.machine.fixed_count
+                if not requirement and fixed_count and solver.can_fix_machine_count(line_object) then
+                    requirement = {count=fixed_count, from_machine=true}
+                end
+
                 table.insert(floor_data.line_ids, line_object.id)
                 line_data_map[line_object.id] = generate_line_data(player, factory, line_object, requirement)
             end
@@ -587,7 +622,7 @@ local function update_item_allocations(floor, category)
             local supplied = math.min(total_flow[key] or 0, item.amount)
             local desired = math.min(target_flow[key] or 0, supplied)
             item.target_amount = desired
-            if line_object.class == "Floor" then item.required_amount = supplied end
+            item.required_amount = supplied
             structures.map.subtract(total_flow, flow, supplied)
             structures.map.subtract(target_flow, flow, desired)
         end
@@ -643,6 +678,10 @@ local function update_line(line_id, line_data, result, scale_factor)
     line.machine.amount = machine_amount
     -- Workaround for recipes with 0 energy
     if line.recipe.proto.energy <= MINIMUM_ENERGY then line.machine.amount = 0 end
+
+    -- Infinite resources use MINIMUM_ENERGY per craft, so rescale the solved count to the actual mining time
+    local mining_time = line.recipe.proto.infinite_mining_time
+    line.machine.required_yield = mining_time and machine_amount * mining_time / MINIMUM_ENERGY
 
     line.production_ratio = crafts_per_second
     if line.machine.fuel ~= nil then line.machine.fuel.amount = fuel_amount end
