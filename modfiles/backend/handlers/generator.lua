@@ -91,6 +91,7 @@ end
 ---@field categories table<string, boolean>
 ---@field combined_category string
 ---@field energy double
+---@field infinite_mining_time double?
 ---@field emissions_multiplier double
 ---@field emissions_per_craft EmissionsMap?
 ---@field ingredients Ingredient[]
@@ -273,7 +274,11 @@ function generator.recipes.generate(context)
             recipe.categories = {[proto.resource_category] = true}
             recipe.allowed_effects = {speed=true, productivity=true, quality=true, consumption=true, pollution=true}
             recipe.productivity_recipe = (any_mining_productivity) and "custom-mining" or nil
-            recipe.energy = (proto.infinite_resource) and 0 or proto.mineable_properties.mining_time
+            recipe.energy = proto.mineable_properties.mining_time
+            if proto.infinite_resource then
+                recipe.infinite_mining_time = recipe.energy
+                recipe.energy = 0
+            end
             recipe.location_restricted = true
 
             local ingredients = {{type="entity", name="custom-" .. proto.name, amount=1}--[[@as Ingredient]]}

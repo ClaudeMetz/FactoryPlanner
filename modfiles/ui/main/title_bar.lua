@@ -66,7 +66,11 @@ local function refresh_title_bar(player)
     title_bar_elements.districts_view = ui_state.districts_view
 
     title_bar_elements.compact_button.enabled = factory ~= nil and factory.valid
-    title_bar_elements.pause_button.enabled = (not game.is_multiplayer())
+    local pause_button = title_bar_elements.pause_button
+    pause_button.enabled = not game.is_multiplayer()
+    pause_button.toggled = pause_button.enabled and not player_table.preferences.pause_on_interface
+    pause_button.tooltip = pause_button.enabled and {"fp.pause_on_interface"}
+        or {"", {"fp.pause_on_interface"}, "\n", {"fp.pause_unavailable_multiplayer"}}
 
     title_bar_elements.back_button.enabled = lib.context.can_navigate(player, "back")
     title_bar_elements.forward_button.enabled = lib.context.can_navigate(player, "forward")
@@ -101,10 +105,9 @@ local function build_title_bar(player)
         sprite="fp_pin", mouse_button_filter={"left"}}
     main_elements.title_bar["compact_button"] = button_compact
 
-    local preferences = lib.globals.preferences(player)
-    local button_pause = flow_title_bar.add{type="sprite-button", sprite="fp_play", tooltip={"fp.pause_on_interface"},
+    local button_pause = flow_title_bar.add{type="sprite-button", sprite="fp_play",
         tags={mod="fp", on_gui_click="toggle_pause_game"}, auto_toggle=true, style="fp_button_frame",
-        toggled=(not preferences.pause_on_interface), mouse_button_filter={"left"}}
+        mouse_button_filter={"left"}}
     button_pause.style.padding = -1
     main_elements.title_bar["pause_button"] = button_pause
 

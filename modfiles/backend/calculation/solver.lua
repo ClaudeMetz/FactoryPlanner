@@ -582,7 +582,7 @@ local function update_item_allocations(floor, category)
             local supplied = math.min(total_flow[key] or 0, item.amount)
             local desired = math.min(target_flow[key] or 0, supplied)
             item.target_amount = desired
-            if line_object.class == "Floor" then item.required_amount = supplied end
+            item.required_amount = supplied
             structures.map.subtract(total_flow, flow, supplied)
             structures.map.subtract(target_flow, flow, desired)
         end
@@ -638,6 +638,10 @@ local function update_line(line_id, line_data, result, scale_factor)
     line.machine.amount = machine_amount
     -- Workaround for recipes with 0 energy
     if line.recipe.proto.energy <= MINIMUM_ENERGY then line.machine.amount = 0 end
+
+    -- Infinite resources use MINIMUM_ENERGY per craft, so rescale the solved count to the actual mining time
+    local mining_time = line.recipe.proto.infinite_mining_time
+    line.machine.required_yield = mining_time and machine_amount * mining_time / MINIMUM_ENERGY
 
     line.production_ratio = crafts_per_second
     if line.machine.fuel ~= nil then line.machine.fuel.amount = fuel_amount end

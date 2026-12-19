@@ -300,20 +300,24 @@ function Recipe:refresh_availability(force)
 end
 
 
+---@return string?
+function Recipe:get_productivity_recipe()
+    local machine_proto = self.parent.machine.proto
+    if machine_proto.prototype_category == "mining_drill" and machine_proto.uses_force_mining_productivity_bonus then
+        return "custom-mining"
+    end
+    return self.proto.productivity_recipe
+end
+
 --- Called when the solver runs because it's the most convenient spot for it
 ---@param force LuaForce
 ---@param factory Factory
 ---@return boolean changed
 function Recipe:update_effects(force, factory)
-    local machine_proto = self.parent.machine.proto
+    local name = self:get_productivity_recipe()
+    if not name then return false end
 
-    local name = nil
-    local drill = (machine_proto.prototype_category == "mining_drill")
-    if drill and machine_proto.uses_force_mining_productivity_bonus then name = "custom-mining"
-    elseif self.proto.productivity_recipe ~= nil then name = self.proto.productivity_recipe
-    else return false end  -- no recipe effects for custom recipes
-
-    local productivity = factory:get_productivity_bonus(force, name--[[@cast -nil]])
+    local productivity = factory:get_productivity_bonus(force, name)
     if self.productivity_effects and self.productivity_effects.productivity == productivity then
         return false
     else
