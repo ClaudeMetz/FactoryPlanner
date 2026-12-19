@@ -548,11 +548,13 @@ listeners.gui = {
     on_gui_checked_state_changed = {
         {
             name = "checkmark_line",
-            handler = function(_, tags, _)
+            handler = function(player, tags, _)
                 ---@cast tags CheckmarkLineTags
                 local line = OBJECT_INDEX[tags.line_id]  ---@as Line
                 local relevant_line = (line.class == "Floor") and line.first or line
                 relevant_line.done = not relevant_line.done
+                local factory = lib.context.get(player, "Factory")  ---@as Factory
+                factory:raise_changed_event(player)
             end
         }
     },

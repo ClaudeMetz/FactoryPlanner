@@ -225,6 +225,18 @@ function Factory:schedule_solver_update(desired_tick, player)
 end
 
 
+-- Lets other mods know that this factory changed, see data-interface.md
+---@param player LuaPlayer
+function Factory:raise_changed_event(player)
+    ---@class FactoryChangedEventData
+    ---@field player_index PlayerIndex
+    ---@field factory_id ObjectID
+    local event_data = {player_index=player.index, factory_id=self.id}
+
+    script.raise_event("fp_factory_changed", event_data)
+end
+
+
 ---@param player LuaPlayer
 ---@param starting_tick MapTick?
 ---@return MapTick? running_tick
