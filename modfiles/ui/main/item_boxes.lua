@@ -115,10 +115,8 @@ local function prepare_item_buttons(player, factory, item_category)
             if amount == -1 then return end  -- an amount of -1 means it was below the margin of error
         end
 
-        local name_line = target
-            and {"fp.tt_title_with_note", item.proto.localised_name, {"fp.target"}}
-            or {"fp.tt_title", item.proto.localised_name}
-        local tooltip = {"", name_line, "\n", number_tooltip}
+        local note = target and lib.slots.text("green", {"fp.target"}) or nil
+        local tooltip = lib.slots.tooltip(item.proto.localised_name, note, number_tooltip)
 
         ---@type HandleItemBoxClickTags
         local tags = {mod="fp", on_gui_click="act_on_item_box", item_category=item_category,
@@ -132,7 +130,7 @@ local function prepare_item_buttons(player, factory, item_category)
 
     if floor.level == 1 then
         for item in factory:iterator({category=item_category}) do  ---@cast item.proto FPItemPrototype
-            local style = "fflib_slot_button_green"
+            local color = "green"
 
             local amount, number_tooltip, secondary_amount
             local required_amount = item:get_defined_amount()
@@ -164,29 +162,29 @@ local function prepare_item_buttons(player, factory, item_category)
             end
 
             if not item.active then
-                style = "fflib_slot_button_red"
+                color = "orange"
             elseif required_amount ~= nil then
                 local difference = item.amount - required_amount
                 local tolerance = math.max(item.amount, required_amount) * MAGIC_NUMBERS.margin_of_error
                 local shortfall = difference < -tolerance
-                style = shortfall and "fflib_slot_button_yellow" or "fflib_slot_button_green"
+                color = shortfall and "yellow" or "green"
             end
 
-            local status_line = (not item.active)
-                and {"fp.line_status", {"fp.target_disabled", {"fp.pu_" .. item_category, 1}}} or ""
-            local tooltip = {"", {"fp.tt_title_with_note", item.proto.localised_name, {"fp.target"}},
-                status_line, "\n", number_tooltip or ""}
+            local status_line = not item.active and lib.slots.text(color,
+                {"fp.target_disabled", {"fp.pu_" .. item_category, 1}}) or nil
+            local definition_line  ---@type LocalisedString?
             if item.definition.type == "machines" then
                 local count = item.definition.machine_count
-                table.insert(tooltip, {"", "\n", {"fp.item_defined_by_machines",
-                    lib.format.number(count, 4), {"fp.pl_machine", count}}})
+                definition_line = {"fp.item_defined_by_machines", lib.format.number(count, 4), {"fp.pl_machine", count}}
             end
+            local tooltip = lib.slots.tooltip(item.proto.localised_name, lib.slots.text(color, {"fp.target"}),
+                number_tooltip, status_line, definition_line)
 
             ---@type HandleItemBoxClickTags
             local tags = {mod="fp", on_gui_click="act_on_item_box", item_category=item_category, item_id=item.id,
                 on_gui_hover="set_tooltip", context="item_boxes", flags=flags}
             local definition = {type="sprite-button", tags=tags--[[@as Tags]], number=amount,
-                secondary_number=secondary_amount, style=style, sprite=item.proto.sprite,
+                secondary_number=secondary_amount, style="fflib_slot_button_" .. color, sprite=item.proto.sprite,
                 mouse_button_filter={"left-and-right"}, raise_hover_events=true}
             table.insert(buttons, {definition=definition, tooltip=tooltip, proto=item.proto})
 

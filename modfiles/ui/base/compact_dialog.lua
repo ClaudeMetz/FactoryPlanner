@@ -18,17 +18,17 @@ local function set_compact_frame_location(player, frame)
 end
 
 
----@param floor Floor
+---@param lines LineObject[]
 ---@param frame_width int32
 ---@return integer
-local function determine_available_columns(floor, frame_width)
+local function determine_available_columns(lines, frame_width)
     local frame_border_size = 12
     local table_padding, table_spacing = 8, 12
     local recipe_and_check_width = 62
     local button_width, button_spacing = 40, 4
 
     local max_module_count = 0
-    for line in floor:iterator() do
+    for _, line in ipairs(lines) do
         if line.class == "Line" then
             local module_kinds = line.machine.module_set:count()
             max_module_count = math.max(max_module_count, module_kinds)  ---@as integer
@@ -69,12 +69,12 @@ end
 
 ---@alias CompactColumnCounts {ingredients: integer, products: integer}
 
----@param floor Floor
+---@param lines LineObject[]
 ---@param available_columns integer
 ---@return CompactColumnCounts
-local function determine_column_counts(floor, available_columns)
+local function determine_column_counts(lines, available_columns)
     local row_counts = {}  ---@type CompactRowCounts[]
-    for line in floor:iterator() do
+    for _, line in ipairs(lines) do
         local counts = {products = 0, ingredients = 0,
             machines = (line.beacon ~= nil) and 2 or 1}
         for _, category in ipairs{"products", "ingredients"} do
@@ -153,26 +153,26 @@ end
 ---@param relevant_line Line
 ---@param metadata CompactMetadata
 local function add_recipe_button(parent_flow, line, relevant_line, metadata)
-    local recipe_proto = relevant_line.recipe.proto
+    local recipe_proto = relevant_line.recipe.proto  ---@as FPRecipePrototype
     local flags = {
         subfloor = (line.class == "Floor"),
         factoriopedia = (lib.get_factoriopedia_proto(recipe_proto) ~= nil)
     }
-    local style = (flags.subfloor) and "fflib_slot_button_blue" or "fflib_slot_button_default"
-
-    local note = ""  ---@type LocalisedString
+    local style = "fflib_slot_button_default"
+    local note, warning  ---@type LocalisedString?, LocalisedString?
     local opacity = sprite_opacity(relevant_line)
-    if relevant_line.done then
-        if flags.subfloor and line--[[@as Floor]]:any_lines_not_marked_done() then
-            style = "fflib_slot_button_orange"
+    if flags.subfloor then
+        if not relevant_line.done then
+            style = "fflib_slot_button_blue"
+            note = lib.slots.text("blue", {"fp.recipe_subfloor_attached"})
+        elseif line--[[@as Floor]]:any_lines_not_marked_done() then
+            style = "fflib_slot_button_red"
             opacity = 1
-            note = {"fp.lines_not_marked_done"}
-        else
-            style = "fflib_slot_button_default"
+            warning = lib.slots.text("red", {"fp.lines_not_marked_done"})
         end
     end
 
-    local tooltip = {"", {"fp.tt_title", recipe_proto.localised_name}, note}
+    local tooltip = lib.slots.tooltip(recipe_proto.localised_name, note, warning)
 
     ---@class ActOnCompactRecipeTags
     ---@field line_id ObjectID
@@ -222,14 +222,7 @@ local function add_machine_flow(parent_flow, line, metadata)
         local title_line = (not quality_proto.always_show) and {"fp.tt_title", machine_proto.localised_name}
             or {"fp.tt_title_with_note", machine_proto.localised_name, quality_proto.rich_text}
         local amount, tooltip_line = lib.format.machine_amount(machine.amount, true, machine.required_yield)
-        local color = "default"
-        if line.machine_requirement then
-            color = "blue"
-            local count = line.machine_requirement.count
-            tooltip_line = {"", "\n", {"fp.machine_requirement", lib.format.number(count, 4), {"fp.pl_machine", count}}}
-        end
         local tooltip = {"", title_line, tooltip_line}
-        local style = "fflib_slot_button_" .. color
 
         local flags = {cursor=lib.cursor.can_set_entity(machine_proto--[[@as FPMachinePrototype]])}
         ---@class ActOnCompactMachineTags
@@ -239,7 +232,7 @@ local function add_machine_flow(parent_flow, line, metadata)
         local tags = {mod="fp", on_gui_click="act_on_compact_machine", line_id=line.id,
             on_gui_hover="set_tooltip", context="compact_dialog", flags=flags}
         local button = machine_flow.add{type="sprite-button", tags=tags, sprite=machine_proto.sprite, number=amount,
-            style=style, quality=quality_proto.name, opacity=sprite_opacity(line),
+            style="fflib_slot_button_default", quality=quality_proto.name, opacity=sprite_opacity(line),
             mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
@@ -301,13 +294,7 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             }
 
             local amount, number_tooltip, secondary_amount
-            local part_color = target and "green" or "default"
-            local opacity = sprite_opacity(relevant_line)
-            local title = target
-                and {"fp.tt_title_with_note", proto.localised_name, {"fp.target"}}
-                or {"fp.tt_title", proto.localised_name}
-            local name_line = {"", title}
-            local temperature_line = ""  ---@type LocalisedString
+            local style, note = lib.slots.style(item, target, item_category)
 
             ---@class ActOnCompactItemTags: Tags
             ---@field line_id ObjectID
@@ -326,25 +313,12 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             if amount == -1 then goto skip_item end  -- an amount of -1 means it was below the margin of error
 
             if type == "fluid" and item_category == "ingredients" and line.class ~= "Floor" then  ---@cast line Line
-                local temperature_data = line.recipe.temperature_data[proto.name]
-                table.insert(name_line, temperature_data.annotation)
-
-                local temperature = line.recipe:get_temperature(proto)
-                if temperature == nil then
-                    part_color = "orange"
-                    opacity = 1
-                    temperature_line = {"fp.no_temperature_configured"}
-                else
-                    temperature_line = {"fp.configured_temperature", temperature}
-                end
+                note = lib.slots.temperature_details(line.recipe:get_temperature(proto), note)
             end
 
-            local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""  ---@type LocalisedString
-            local tooltip = {"", name_line, temperature_line, number_line}
-            local style = "fflib_slot_button_" .. part_color
-
+            local tooltip = lib.slots.tooltip(proto.localised_name, note, number_tooltip)
             local button = item_table.add{type="sprite-button", tags=tags, sprite=proto.sprite, number=amount,
-                secondary_number=secondary_amount, style=style, opacity=opacity,
+                secondary_number=secondary_amount, style=style, opacity=sprite_opacity(relevant_line),
                 mouse_button_filter={"left-and-right"}, raise_hover_events=true}
             metadata.tooltips[button.index] = tooltip
 
@@ -371,24 +345,13 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
         local amount, number_tooltip, secondary_amount = item_views.process_item(metadata.player, proto,
             (item.amount * line.production_ratio), line.machine.amount)
 
-        ---@type LocalisedString, LocalisedString
-        local name_line, temperature_line = {"", {"fp.tt_title_with_note",
-            proto.localised_name, {"fp.catalyst"}}}, ""
-
-        -- Ingredient catalysts carry the base fluid proto, so their temperature needs spelling out
-        if item_category == "ingredients" and proto.type == "fluid" then
-            local temperature_data = line.recipe.temperature_data[proto.name]
-            table.insert(name_line--[[@as table]], temperature_data.annotation)
-            temperature_line = {"fp.configured_temperature", line.recipe:get_temperature(proto)}  ---@as LocalisedString
-        end
-
-        local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
+        local tooltip = lib.slots.catalyst_tooltip(line.recipe, item_category, proto, number_tooltip)
 
         -- Keep catalysts before additional ingredients
         local button = item_table.add{type="sprite-button", sprite=proto.sprite, number=amount,
-            secondary_number=secondary_amount, tags=tags, style="fflib_slot_button_purple",
+            secondary_number=secondary_amount, tags=tags, style="fflib_slot_button_pink",
             opacity=sprite_opacity(relevant_line), mouse_button_filter={"left-and-right"}, raise_hover_events=true}
-        metadata.tooltips[button.index] = {"", name_line, temperature_line, number_line}
+        metadata.tooltips[button.index] = tooltip
 
         item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
     end
@@ -399,24 +362,7 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             fuel.proto--[[@as FPFuelPrototype]], fuel.amount, line.machine.amount)
         if amount == -1 then return end  -- an amount of -1 means it was below the margin of error
 
-        local style = "fflib_slot_button_blue"
-        local name_line = {"fp.tt_title_with_note", fuel.proto.localised_name, {"fp.pu_fuel", 1}}  ---@as LocalisedString
-        local temperature_line = ""  ---@type LocalisedString
-
-        if fuel.proto.type == "fluid" then
-            local temperature_data = fuel.temperature_data   -- exists for any fluid fuel
-            table.insert(name_line--[[@as table]], temperature_data.annotation)
-
-            if fuel.temperature == nil then
-                style = "fflib_slot_button_orange"
-                temperature_line = {"fp.no_temperature_configured"}
-            else
-                temperature_line = {"fp.configured_temperature", fuel.temperature}
-            end
-        end
-
-        local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
-        local tooltip = {"", name_line, temperature_line, number_line}
+        local style, tooltip = lib.slots.fuel(fuel, number_tooltip)
 
         local flags = {cursor=true, factoriopedia=(lib.get_factoriopedia_proto(fuel.proto) ~= nil)}
         ---@class ActOnCompactFuelTags
@@ -460,9 +406,10 @@ local function prepare_summary_items(player, floor, category)
         ---@type ActOnCompactItemTags
         local tags = {mod="fp", on_gui_click="act_on_compact_item", line_id=floor.id, summary=true,
             item_category=category, item_index=index, context="compact_dialog", flags=flags}
-        local number_line = number_tooltip and {"", "\n", number_tooltip} or ""
-        local tooltip = {"", {"fp.tt_title_with_note", proto.localised_name, note}, number_line}
-        local style = (item.target_amount or 0) > 0 and "fflib_slot_button_green" or "fflib_slot_button_default"
+        local target = (item.target_amount or 0) > 0
+        local style = target and "fflib_slot_button_green" or "fflib_slot_button_default"
+        local tooltip = lib.slots.tooltip(proto.localised_name,
+            target and lib.slots.text("green", note) or note, number_tooltip)
         table.insert(items, {proto=proto, tags=tags, style=style, amount=amount,
             secondary_amount=secondary_amount, tooltip=tooltip})
 
@@ -578,11 +525,19 @@ local function refresh_compact_production(player)
     local production_table = compact_elements.production_table
     production_table.clear()
 
+    -- Size the columns using only the lines that have something to build
+    local visible_lines = {}  ---@type LineObject[]
+    for line in floor:iterator() do
+        local relevant_line = (line.class == "Floor") and line.first or line  ---@cast relevant_line Line
+        if relevant_line:get_status() == nil then table.insert(visible_lines, line) end
+    end
+    if #visible_lines == 0 then return end
+
     -- Available columns for items only, as recipe and machines can't be 'compressed'
     local frame_width = compact_elements.compact_frame.style.maximal_width
-    local available_columns = determine_available_columns(floor, frame_width)
+    local available_columns = determine_available_columns(visible_lines, frame_width)
     if available_columns < 2 then available_columns = 2 end  -- fix for too many modules or too high of a GUI scale
-    local column_counts = determine_column_counts(floor, available_columns)
+    local column_counts = determine_column_counts(visible_lines, available_columns)
 
     ---@class CompactMetadata
     ---@field player LuaPlayer
@@ -596,10 +551,8 @@ local function refresh_compact_production(player)
         tooltips = ui_state.tooltips.compact_dialog
     }
 
-    for line in floor:iterator() do -- build the individual lines
+    for _, line in ipairs(visible_lines) do
         local relevant_line = (line.class == "Floor") and line.first or line  ---@cast relevant_line Line
-        -- Lines that produce nothing have nothing to build, so they are left out entirely
-        if relevant_line:get_status() ~= nil then goto skip_line end
 
         -- Recipe and Checkmark
         local recipe_flow = production_table.add{type="flow", direction="horizontal"}
@@ -617,8 +570,6 @@ local function refresh_compact_production(player)
         add_item_flow(line, relevant_line, "ingredients", metadata)
 
         production_table.add{type="empty-widget", style="fflib_horizontal_pusher"}
-
-        ::skip_line::
     end
 end
 

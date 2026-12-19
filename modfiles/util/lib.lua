@@ -8,6 +8,7 @@ local _lib = {
     clipboard = require("util.clipboard"),
     cursor = require("util.cursor"),
     gui = require("util.gui"),
+    slots = require("util.slots"),
     format = require("util.format"),
     nth_tick = require("util.nth_tick"),
     porter = require("util.porter"),

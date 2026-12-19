@@ -289,7 +289,12 @@ styles["fp_button_list_search_match"] = {
     }
 }
 
-for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "blue", "purple"} do
+local teal = table.deepcopy(styles.fflib_slot_button_cyan)
+teal.default_graphical_set.base.tint = {0.95, 0.82, 0.82}
+teal.disabled_graphical_set.base.tint = teal.default_graphical_set.base.tint
+styles.fflib_slot_button_teal = teal
+
+for _, color in ipairs{"default", "red", "orange", "yellow", "green", "cyan", "teal", "blue", "purple", "pink"} do
     local name = "fflib_slot_button_" .. color
     for suffix, outline in pairs{_outlined=slot_outline, _search_match=search_outline} do
         local outlined = {type="button_style", parent=name}

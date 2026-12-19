@@ -567,7 +567,7 @@ local function update_item_allocations(floor, category)
             local supplied = math.min(total_flow[key] or 0, item.amount)
             local desired = math.min(target_flow[key] or 0, supplied)
             item.target_amount = desired
-            if line_object.class == "Floor" then item.required_amount = supplied end
+            item.required_amount = supplied
             structures.map.subtract(total_flow, flow, supplied)
             structures.map.subtract(target_flow, flow, desired)
         end

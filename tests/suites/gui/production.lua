@@ -100,6 +100,9 @@ do
             c.close(build.find(f.top_floor.ingredients, "iron-ore").required_amount, 20, solver_name .. " top allocation")
             c.close(build.find(plate.ingredients, "iron-ore").target_amount, 20, solver_name .. " line allocation")
             main_dialog.rebuild(player, false)
+            local output = gui.require(lib.globals.main_elements(player).main_frame,
+                {on_gui_click="act_on_line_item", line_id=plate.id, item_category="product"})
+            c.check(output.style.name == "fflib_slot_button_teal", "Unrequested plates should be teal")
             local count = 0
             for _, button in pairs(lib.globals.main_elements(player).item_boxes.ingredient_item_table.children) do
                 if button.sprite == "item/iron-ore" then
@@ -134,6 +137,7 @@ do
                 if button.sprite == "item/iron-ore" then
                     count = count + 1
                     if button.tags.item_index then
+                        c.check(button.style.name == "fflib_slot_button_default", "Top-level excess ore should stay neutral")
                         c.close(button.number, item_views.process_item(player, ore.proto, 6, nil),
                             solver_name .. " GUI shows only excess consumption")
                     end
@@ -197,7 +201,7 @@ do
             local f = machine_fixture(context)
             local classes = context.classes
             solver.update(f.player, f.factory)
-            -- A producing line appears in compact view; its tooltip must still show only the configured count
+            -- Use a solved count distinct from the configured requirement
             f.first.production_ratio, f.first.machine.amount = 7, 7
             main_dialog.rebuild(f.player, false)
             compact_dialog.rebuild(f.player, false)
@@ -205,12 +209,14 @@ do
             local button = gui.require(ui.main_elements.main_frame, {on_gui_click="act_on_line_machine", machine_id=f.first.machine.id})
             assert(button and button.style.name == "fflib_slot_button_blue")
             local tooltip = ui.tooltips.production_table[button.index]
-            assert(tooltip[3][3][1] == "fp.machine_requirement" and tooltip[3][3][2] == "3.5")
-            assert(tooltip[3][3][4] == nil, "Tooltip must only show the fixed limit")
+            local requirement = tooltip[3][3][3]
+            assert(requirement[1] == "fp.machine_requirement" and requirement[2] == "3.5")
+            assert(requirement[4] == nil, "Tooltip must only show the fixed limit")
             local compact_button = gui.require(ui.compact_elements.compact_frame, {on_gui_click="act_on_compact_machine", line_id=f.first.id})
-            assert(compact_button and compact_button.style.name == "fflib_slot_button_blue")
+            assert(compact_button.style.name == "fflib_slot_button_default" and compact_button.number == 7)
             local compact_tooltip = ui.tooltips.compact_dialog[compact_button.index]
-            assert(compact_tooltip[3][3][1] == "fp.machine_requirement" and compact_tooltip[3][3][2] == "3.5")
+            assert(compact_tooltip[3][3] == "7" and compact_tooltip[3][5][1] == "fp.pl_machine",
+                "Compact view should show the solved machine count")
             f.iron.definition = {type="amount", amount=1}
             f.factory:remove(f.copper)
             solver.update(f.player, f.factory)
@@ -282,10 +288,19 @@ do
             solver.update(player, factory)
             -- Surplus-driven recipes can define subfloors, including nested ones
             main_dialog.rebuild(player, false)
+            local frame = lib.globals.main_elements(player).main_frame
+            local ore = gui.require(frame, {on_gui_click="act_on_line_item", line_id=coproduct_line.id,
+                item_category="ingredient", item_index=1})
+            c.check(ore.style.name == "fflib_slot_button_teal", "Imported ore should be teal")
+            local input = gui.require(frame, {on_gui_click="act_on_line_item", line_id=consumer.id,
+                item_category="ingredient", item_index=1})
+            c.check(input.style.name == "fflib_slot_button_default", "Internally supplied plates should stay neutral")
             local button = gui.require(lib.globals.main_elements(player).main_frame,
                 {on_gui_click="act_on_line_recipe", line_id=consumer.id})
             assert(button.style.name == "fflib_slot_button_default", "Surplus recipes must use the ordinary recipe button")
             gui.click(player, button)
+            local defining_recipe = gui.require(frame, {on_gui_click="act_on_line_recipe", line_id=consumer.id})
+            c.check(defining_recipe.style.name == "fflib_slot_button_blue", "The defining recipe should be blue")
             local consumer_floor = consumer.parent
             c.check(consumer_floor ~= top and consumer_floor.first == consumer,
                 "clicking a surplus-driven recipe must create its subfloor")
