@@ -91,10 +91,12 @@ end
 ---@param button LuaGuiElement
 ---@param category SearchCategory
 ---@param name string
+---@param quality string?
 ---@return ItemHighlightContext context
 ---@return string key
-function item_highlights.register_button(player, button, category, name)
-    local key = category .. "/" .. name
+function item_highlights.register_button(player, button, category, name, quality)
+    -- Same format as solver.util.pack_item, so different qualities get separate highlight groups
+    local key = category .. "/" .. name .. ((quality) and ("/" .. quality) or "")
     local group, context = add_to_group(player, button, key)
     group.type, group.name = category, name
     return context, key
@@ -111,10 +113,13 @@ end
 
 ---@param player LuaPlayer
 ---@param button LuaGuiElement
----@param proto FPItemPrototype | FPFuelPrototype
+---@param item SimpleItem | Fuel
 ---@param name string?
-function item_highlights.register(player, button, proto, name)
-    local context, key = item_highlights.register_button(player, button, proto.type, name or proto.name)
+function item_highlights.register(player, button, item, name)
+    local proto = item.proto  ---@as FPItemPrototype | FPFuelPrototype
+    local quality = (proto.type == "item")
+        and (item.quality_proto and item.quality_proto.name or "normal") or nil
+    local context, key = item_highlights.register_button(player, button, proto.type, name or proto.name, quality)
 
     local always_highlight = context == "compact_dialog" or context == "districts_box"
     if always_highlight or lib.globals.preferences(player).highlight_items then
@@ -166,14 +171,14 @@ end
 ---@param player LuaPlayer
 ---@param button LuaGuiElement
 ---@param line LineObject
----@param proto FPItemPrototype
+---@param item SimpleItem
 ---@param category "products" | "ingredients"
-function item_highlights.register_line_item(player, button, line, proto, category)
-    local name = proto.name
+function item_highlights.register_line_item(player, button, line, item, category)
+    local name = item.proto.name
     if line.class == "Line" and category == "ingredients" then
-        name = line--[[@as Line]].recipe:get_name_with_temperature(proto)
+        name = line--[[@as Line]].recipe:get_name_with_temperature(item.proto)
     end
-    item_highlights.register(player, button, proto, name)
+    item_highlights.register(player, button, item, name)
 end
 
 ---@param player LuaPlayer
