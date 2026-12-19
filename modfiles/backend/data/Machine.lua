@@ -7,6 +7,7 @@ local ModuleSet = require("backend.data.ModuleSet")
 ---@field parent Line
 ---@field proto FPMachinePrototype | FPPackedPrototype
 ---@field quality_proto FPQualityPrototype | FPPackedPrototype
+---@field fixed_count number?
 ---@field fuel Fuel?
 ---@field module_set ModuleSet
 ---@field amount number
@@ -28,12 +29,14 @@ local function init(parent, proto)
         data_type = "machines",
         simplified = true
     }
+
     local object = Object.init({
         proto = this_proto,
         quality_proto = defaults.get_fallback("qualities").proto,
         fuel = nil,  -- needs to be set by calling Machine.normalize_fuel afterwards
         module_set = nil, -- set below
 
+        fixed_count = nil,
         amount = 0,
         mod_effects = nil,
         total_effects = nil,
@@ -328,6 +331,7 @@ function Machine:paste(object, player)
 
         self.parent:change_machine_to_proto(player, corresponding_proto)
         self.quality_proto = object.quality_proto
+        self.fixed_count = object.fixed_count
 
         if object.fuel then
             self.fuel = object.fuel
@@ -353,6 +357,7 @@ end
 ---@field class "Machine"
 ---@field proto FPPackedPrototype
 ---@field quality_proto FPPackedPrototype
+---@field fixed_count number?
 ---@field fuel PackedFuel?
 ---@field module_set PackedModuleSet
 
@@ -363,6 +368,7 @@ function Machine:pack(full)
         class = self.class,
         proto = prototyper.util.simplify_prototype(self.proto, "combined_category"),
         quality_proto = prototyper.util.simplify_prototype(self.quality_proto, nil),
+        fixed_count = self.fixed_count,
         fuel = self.fuel and self.fuel:pack(full),
         module_set = self.module_set:pack(full),
 
@@ -377,6 +383,7 @@ local function unpack(packed_self, parent)
     -- Prototypes are unpacked at validate
     local unpacked_self = init(parent, packed_self.proto)
     unpacked_self.quality_proto = packed_self.quality_proto
+    unpacked_self.fixed_count = packed_self.fixed_count
 
     unpacked_self.fuel = packed_self.fuel and Fuel.unpack(packed_self.fuel, unpacked_self)
     unpacked_self.module_set = ModuleSet.unpack(packed_self.module_set, unpacked_self)

@@ -87,6 +87,39 @@ do
     local arrange = require("fixtures").input
 
     local cases = {}
+    cases.testPriorityItemColor = {check=function(context)
+        local build, player = arrange(context), context.player
+        local factory = build.factory("sequential")
+        local line = build.line(factory.top_floor, "plate")
+        for _, item in ipairs{{"iron-ore", "ingredient"}, {"iron-plate", "product"}} do
+            local target = build.target(factory, item[1], item[2], 10)
+            line.recipe.priority_item = target.proto
+            local function check_priority(fixed_count)
+                line.machine.fixed_count = fixed_count
+                solver.update(player, factory)
+                main_dialog.rebuild(player, false)
+                local ui = lib.globals.ui_state(player)
+                local button = gui.require(ui.main_elements.main_frame, {on_gui_click="act_on_line_item",
+                    line_id=line.id, item_category=item[2], item_index=1})
+                assert(button.style.name == "fflib_slot_button_green")
+                local tooltip = ui.tooltips.production_table[button.index]
+                if fixed_count then
+                    assert(tooltip[4] == nil, "A fixed machine count should suppress item priority")
+                else
+                    assert(tooltip[4][3][3][1] == "fp.item_prioritized")
+                end
+            end
+
+            check_priority(2)
+            check_priority(nil)
+            compact_dialog.rebuild(player, false)
+            local compact = gui.require(lib.globals.ui_state(player).compact_elements.compact_frame,
+                {on_gui_click="act_on_compact_item", line_id=line.id, item_category=item[2] .. "s", item_index=1})
+            assert(compact.style.name == "fflib_slot_button_green")
+            factory:remove(target)
+        end
+    end}
+
     for _, solver_name in ipairs{"sequential", "simplex", "gaussian"} do
         cases["testSatisfiedInputPresentation_" .. solver_name] = {check=function(context)
             local build = arrange(context)
@@ -227,16 +260,43 @@ do
         end},
         testMachineRequirementDialog = {check=function(context)
             local f = machine_fixture(context)
-            local classes = context.classes
-            solver.update(f.player, f.factory)
-            main_dialog.rebuild(f.player, false)
-            lib.gui.open_dialog(f.player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
-            local elements = lib.globals.modal_elements(f.player)
-            assert(elements.limit_textfield == nil and elements.force_limit_switch == nil)
-            lib.gui.close_dialog(f.player, "submit")
-            lib.gui.open_dialog(f.player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
-            lib.gui.close_dialog(f.player, "cancel")
+            local player = f.player
+            f.first.machine.fixed_count = 2
+            solver.update(player, f.factory)
+            main_dialog.rebuild(player, false)
+            local function open()
+                lib.gui.open_dialog(player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
+                return lib.globals.modal_elements(player)
+            end
 
+            local elements = open()
+            assert(elements.fixed_count_checkbox.state and not elements.fixed_count_checkbox.enabled)
+            assert(not elements.fixed_count_textfield.enabled and tonumber(elements.fixed_count_textfield.text) == 3.5)
+            lib.gui.close_dialog(player, "submit")
+            f.iron.active, f.copper.active = false, false
+            solver.update(player, f.factory)
+            elements = open()
+            local field = elements.fixed_count_textfield
+            assert(field.enabled and tonumber(field.text) == 2)
+            elements.fixed_count_checkbox.state = false
+            gui.dispatch(player, elements.fixed_count_checkbox, defines.events.on_gui_checked_state_changed)
+            assert(not field.enabled and field.text == "")
+            lib.gui.close_dialog(player, "submit")
+            assert(f.first.machine.fixed_count == nil)
+
+            elements = open()
+            field = elements.fixed_count_textfield
+            assert(not elements.fixed_count_checkbox.state and not field.enabled)
+            elements.fixed_count_checkbox.state = true
+            gui.dispatch(player, elements.fixed_count_checkbox, defines.events.on_gui_checked_state_changed)
+            assert(field.enabled and not elements.dialog_submit_button.enabled)
+            field.text = "5/2"
+            gui.dispatch(player, field, defines.events.on_gui_text_changed)
+            lib.gui.close_dialog(player, "submit")
+            assert(f.first.machine.amount == 2.5)
+            open()
+            lib.gui.close_dialog(player, "cancel")
+            assert(f.first.machine.fixed_count == 2.5)
         end},
         testTargetOrderRefreshesMachineRequirement = {check=function(context)
             local f = machine_fixture(context)

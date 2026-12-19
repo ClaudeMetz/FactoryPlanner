@@ -9,8 +9,6 @@
 ---@param modal_elements table
 ---@param identifier "machine" | "fuel"
 local function add_defaults_buttons(parent_flow, modal_elements, identifier)
-    parent_flow.add{type="empty-widget", style="fflib_horizontal_pusher"}
-
     ---@class SetMachineDefaultTags
     ---@field action "machine" | "fuel" | "machine_all" | "fuel_all"
 
@@ -91,13 +89,14 @@ end
 
 
 ---@param player LuaPlayer
-local function refresh_fuel_frame(player)
+local function refresh_fuel_button(player)
     local modal_data = lib.globals.modal_data(player)  ---@as MachineDialogModalData
     local modal_elements = modal_data.modal_elements
     local machine = modal_data.object
 
     local burns_fuel = (machine.proto.energy_type == "burner")
     modal_elements.fuel_label.visible = (not burns_fuel)
+    modal_elements.fuel_button_flow.visible = burns_fuel
     modal_elements.fuel_button_flow.clear()
 
     if not burns_fuel then return end  ---@cast machine.fuel -nil
@@ -111,68 +110,90 @@ local function refresh_fuel_frame(player)
 end
 
 
+---@param modal_elements table
+local function update_fixed_count(modal_elements)
+    local field = modal_elements.fixed_count_textfield
+    local checkbox = modal_elements.fixed_count_checkbox
+    field.enabled = checkbox.enabled and checkbox.state
+    if not checkbox.state then field.text = "" end
+
+    local valid = not field.enabled or lib.gui.parse_expression_field(field, true) ~= nil
+    lib.gui.update_expression_field(field, valid)
+    modal_dialog.set_submit_button_state(modal_elements, valid, {"fp.machine_issue_fixed_count"})
+end
+
 ---@param player LuaPlayer
 local function reset_machine(player)
     local modal_data = lib.globals.modal_data(player)  ---@as MachineDialogModalData
     local machine = modal_data.object
     machine:reset(player)
 
-    -- Some manual refreshing which don't have their own method
-    local modal_elements = lib.globals.modal_elements(player)
-    modal_elements["machine_button"].elem_value = machine:elem_value()
+    local modal_elements = modal_data.modal_elements
+    modal_elements.machine_button.elem_value = machine:elem_value()
+    if modal_elements.fixed_count_checkbox.enabled then
+        modal_elements.fixed_count_checkbox.state = false
+        update_fixed_count(modal_elements)
+    end
 
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
     module_configurator.refresh_modules_flow(player, false)
-    refresh_defaults_buttons(player)
 end
 
-
----@param parent_frame LuaGuiElement
----@return LuaGuiElement flow_choices
-local function create_choice_frame(parent_frame)
-    local frame_choices = parent_frame.add{type="frame", direction="horizontal", style="fp_frame_module"}
-    frame_choices.style.width = (MAGIC_NUMBERS.module_dialog_element_width / 2) - 2
-    local flow_choices = frame_choices.add{type="flow", direction="horizontal"}
-    flow_choices.style.horizontally_stretchable = true
-    flow_choices.style.horizontal_spacing = 4
-    flow_choices.style.vertical_align = "center"
-    flow_choices.style.height = 40
-
-    return flow_choices
-end
 
 ---@param parent_frame LuaGuiElement
 ---@param player LuaPlayer
 ---@param line Line
 local function add_machine_frame(parent_frame, player, line)
-    local modal_elements = lib.globals.modal_data(player)--[[@cast -nil]].modal_elements
-    local flow_choices = create_choice_frame(parent_frame)
+    local modal_elements = lib.globals.modal_elements(player)
+    local frame_choices = parent_frame.add{type="frame", direction="horizontal", style="fp_frame_module"}
+    frame_choices.style.width = MAGIC_NUMBERS.module_dialog_element_width
+    local flow_choices = frame_choices.add{type="flow", direction="horizontal"}
+    flow_choices.style.horizontally_stretchable = true
+    flow_choices.style.horizontal_spacing = 4
+    flow_choices.style.vertical_align = "center"
 
     local button_machine = flow_choices.add{type="choose-elem-button", elem_type="entity-with-quality",
         tags={mod="fp", on_gui_elem_changed="choose_machine"}, style="fp_sprite-button_inset",
         elem_filters=line:compile_machine_filter(player.force--[[@as LuaForce]])}
     button_machine.elem_value = line.machine:elem_value()
     button_machine.style.size = 40
-    modal_elements["machine_button"] = button_machine
+    modal_elements.machine_button = button_machine
     add_defaults_buttons(flow_choices, modal_elements, "machine")
-end
 
----@param parent_frame LuaGuiElement
----@param player LuaPlayer
-local function add_fuel_frame(parent_frame, player)
-    local modal_elements = lib.globals.modal_data(player)--[[@cast -nil]].modal_elements
-    local flow_choices = create_choice_frame(parent_frame)
+    flow_choices.add{type="empty-widget", style="fflib_horizontal_pusher"}
 
     local label_fuel = flow_choices.add{type="label", caption={"fp.machine_no_fuel_required"}}
     label_fuel.style.padding = {6, 4}
-    modal_elements["fuel_label"] = label_fuel
+    modal_elements.fuel_label = label_fuel
 
-    local flow_fuel_button = flow_choices.add{type="flow", direction="horizontal"}
-    modal_elements["fuel_button_flow"] = flow_fuel_button
     -- Button recreated on refresh because its type can change
+    modal_elements.fuel_button_flow = flow_choices.add{type="flow", direction="horizontal"}
     add_defaults_buttons(flow_choices, modal_elements, "fuel")
 
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
+
+    local requirement = line.machine_requirement
+    local count = requirement and requirement.count or line.machine.fixed_count
+    local disabled_reason
+    if requirement and not requirement.from_machine then
+        disabled_reason = {"fp.fixed_machine_count_target"}
+    elseif not solver.can_fix_machine_count(line) then
+        count = nil
+        disabled_reason = {"fp.fixed_machine_count_unavailable_tt"}
+    end
+
+    flow_choices.add{type="empty-widget", style="fflib_horizontal_pusher"}
+    local checkbox = flow_choices.add{type="checkbox", state=count ~= nil, enabled=not disabled_reason,
+        caption={"fp.info_label", {"fp.fixed_machine_count"}}, tooltip=disabled_reason or {"fp.fixed_machine_count_tt"},
+        tags={mod="fp", on_gui_checked_state_changed="toggle_fixed_machine_count"}}
+    checkbox.style.right_margin = 4
+    modal_elements.fixed_count_checkbox = checkbox
+    local width = 40
+    local field = flow_choices.add{type="textfield", text=tostring(count or ""), enabled=checkbox.enabled and checkbox.state,
+        tooltip={"fp.expression_textfield"},
+        tags={mod="fp", on_gui_text_changed="fixed_machine_count", width=width}}
+    field.style.width = width
+    modal_elements.fixed_count_textfield = field
 end
 
 
@@ -189,21 +210,15 @@ local function handle_machine_choice(player, _, event)
         return  -- nothing changed
     end
 
-    local new_machine_proto = prototyper.util.find("machines", elem_value.name, machine.proto.combined_category)
-    local new_quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
+    local category = machine.proto.combined_category
+    local proto = prototyper.util.find("machines", elem_value.name, category)  ---@as FPMachinePrototype
 
-    -- Can't use Line:change_machine_to_proto() as that modifies the line, which we can't do
-    machine.proto = new_machine_proto
-    machine.quality_proto = new_quality_proto
-    machine:normalize_fuel(player)
-    machine.module_set:normalize({compatibility=true, trim=true, effects=true})
+    -- Set quality before the line recalculates the machine's module capacity
+    machine.quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
+    modal_data.line:change_machine_to_proto(player, proto)
 
-    -- Make sure the line's beacon is removed if this machine no longer supports it
-    if not machine.parent:uses_beacon_effects() then machine.parent:set_beacon(nil) end
-
-    refresh_fuel_frame(player)
+    refresh_fuel_button(player)
     module_configurator.refresh_modules_flow(player, false)
-    refresh_defaults_buttons(player)
 end
 
 ---@param player LuaPlayer
@@ -240,9 +255,7 @@ local function open_machine_dialog(player, modal_data)
     local content_frame = modal_data.modal_elements.content_frame
 
     -- Machine & Fuel
-    local flow_machine = content_frame.add{type="flow", direction="horizontal"}
-    add_machine_frame(flow_machine, player, modal_data.line)
-    add_fuel_frame(flow_machine, player)
+    add_machine_frame(content_frame, player, modal_data.line)
 
     -- Modules
     modal_data.defaults_refresher = "machine_defaults_refresher"
@@ -257,6 +270,11 @@ local function close_machine_dialog(player, action)
     local machine, line = modal_data.object, modal_data.line
 
     if action == "submit" then
+        local elements = modal_data.modal_elements
+        if elements.fixed_count_checkbox.enabled then
+            local field = elements.fixed_count_textfield
+            machine.fixed_count = field.enabled and lib.gui.parse_expression_field(field, true) or nil
+        end
         machine.module_set:normalize({sort=true})
 
         solver.update(player)
@@ -293,8 +311,22 @@ listeners.gui = {
     },
     on_gui_checked_state_changed = {
         {
-            name = "machine_checkbox_all",
-            handler = refresh_defaults_buttons
+            name = "toggle_fixed_machine_count",
+            handler = function(player)
+                local elements = lib.globals.modal_elements(player)
+                update_fixed_count(elements)
+                if elements.fixed_count_textfield.enabled then
+                    lib.gui.select_all(elements.fixed_count_textfield)
+                end
+            end
+        }
+    },
+    on_gui_text_changed = {
+        {
+            name = "fixed_machine_count",
+            handler = function(player)
+                update_fixed_count(lib.globals.modal_elements(player))
+            end
         }
     }
 }  ---@as GUIListenerDefinition

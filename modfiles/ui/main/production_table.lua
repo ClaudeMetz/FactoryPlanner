@@ -441,7 +441,7 @@ function builders.products(line, parent_flow, metadata)
             else
                 relevant_flow = items_flow
 
-                if line.class ~= "Floor" and get_priority_solver(line) == "sequential"
+                if line.class ~= "Floor" and not line.machine_requirement and get_priority_solver(line) == "sequential"
                         and line.recipe.priority_item == proto then
                     if not target then style = "fflib_slot_button_blue" end
                     priority_line = lib.slots.text("blue", {"fp.item_prioritized"})
@@ -547,8 +547,8 @@ function builders.ingredients(line, parent_flow, metadata)
                 if amount == -1 then goto skip_ingredient end  -- an amount of -1 means it was below the margin of error
 
                 -- A prioritized ingredient paces the line by itself
-                if line.class ~= "Floor" and get_priority_solver(line) == "sequential" and line.recipe.priority_item ~= nil
-                        and line.recipe.priority_item.type == proto.type
+                if line.class ~= "Floor" and not line.machine_requirement and get_priority_solver(line) == "sequential"
+                        and line.recipe.priority_item ~= nil and line.recipe.priority_item.type == proto.type
                         and line.recipe.priority_item.name == line.recipe:get_name_with_temperature(proto) then
                     if not target then style = "fflib_slot_button_blue" end
                     priority_line = lib.slots.text("blue", {"fp.item_prioritized"})
