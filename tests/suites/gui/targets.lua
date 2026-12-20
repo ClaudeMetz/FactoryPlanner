@@ -50,7 +50,7 @@ for _, solver_name in ipairs{"sequential", "simplex", "gaussian"} do
             assert(item.definition == definition, "Disabling must retain the target definition")
             assert(line.machine.amount == 0, "A disabled target must stop driving production")
             assert(line.machine_requirement == nil, "Disabling must clear the machine requirement")
-            assert(product_button().style.name == "fflib_slot_button_red", "A disabled target must use the red button style")
+            assert(product_button().style.name == "fflib_slot_button_orange", "A disabled target must use the orange button style")
             -- Re-enable the replacement object created by pasting the disabled target
             lib.clipboard.copy(player, item)
             assert(lib.clipboard.paste(player, item), "Pasting the disabled target must succeed")

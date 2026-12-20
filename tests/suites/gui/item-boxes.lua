@@ -85,7 +85,7 @@ return {
         local click = f.click
         local menu = f.menu
         click(menu(ingredient).toggle)
-        assert(not ingredient.active and button(ingredient).style.name == "fflib_slot_button_red")
+        assert(not ingredient.active and button(ingredient).style.name == "fflib_slot_button_orange")
         click(menu(ingredient).edit)
         assert(lib.globals.modal_data(player).item_category == "ingredient")
         local elements = lib.globals.modal_elements(player)

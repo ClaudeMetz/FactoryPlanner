@@ -128,7 +128,8 @@ end
 ---@param parent_flow LuaGuiElement
 ---@param metadata ProductionTableMetadata
 ---@param indent integer
-function builders.recipe(line_object, parent_flow, metadata, indent)
+---@param status LineStatus|FloorStatus|nil
+function builders.recipe(line_object, parent_flow, metadata, indent, status)
     local relevant_line = (line_object.class == "Floor") and line_object.first or line_object
     ---@cast relevant_line Line
 
@@ -139,19 +140,19 @@ function builders.recipe(line_object, parent_flow, metadata, indent)
     local first_subfloor_line = (line_object.parent.level > 1 and line_object.previous == nil)
     local color, note = "default", nil  ---@type string, LocalisedString?
     if line_object.class == "Floor" then
-        color, note = "blue", {"fp.recipe_subfloor_attached"}
+        color, note = "blue", lib.slots.text("blue", {"fp.recipe_subfloor_attached"})
     elseif first_subfloor_line then
-        note = {"fp.floor_recipe"}
+        color, note = "blue", lib.slots.text("blue", {"fp.floor_recipe"})
     end
 
-    local status = line_object:get_status()
-    local status_line = (status ~= nil) and {"fp.line_status", {"fp.line_status_" .. status}} or ""
+    if status == "incompatible_machine" then status = nil end
     if status == "disabled" then
+        color = "orange"
+    elseif status then
         color = "red"
-    elseif status and status ~= "no_demand" then
-        color = line_object.class == "Floor" and "orange" or "yellow"
     end
 
+    local status_line = status and {"", "\n", lib.slots.text(color, {"fp.line_status_" .. status})} or ""
     local recipe_proto = relevant_line.recipe.proto
     local first_line = (note == nil) and {"fp.tt_title", recipe_proto.localised_name}
         or {"fp.tt_title_with_note", recipe_proto.localised_name, note}
@@ -226,7 +227,8 @@ end
 ---@param line LineObject
 ---@param parent_flow LuaGuiElement
 ---@param metadata ProductionTableMetadata
-function builders.machine(line, parent_flow, metadata)
+---@param status LineStatus|FloorStatus|nil
+function builders.machine(line, parent_flow, metadata, _, status)
     parent_flow.style.horizontal_spacing = 2
 
     if line.class == "Floor" then  -- add a button that shows the total of all machines on the subfloor
@@ -244,7 +246,13 @@ function builders.machine(line, parent_flow, metadata)
         if line.machine_requirement then
             style = "fflib_slot_button_blue"
             local count = line.machine_requirement.count
-            tooltip_line = {"", "\n", {"fp.machine_requirement", lib.format.number(count, 4), {"fp.pl_machine", count}}}
+            tooltip_line = {"", "\n", lib.slots.text("blue",
+                {"fp.machine_requirement", lib.format.number(count, 4), {"fp.pl_machine", count}})}
+        end
+
+        if status == "incompatible_machine" then
+            style = "fflib_slot_button_red"
+            tooltip_line = {"", tooltip_line, "\n", lib.slots.text("red", {"fp.line_status_incompatible_machine"})}
         end
 
         local title_line = (not quality_proto.always_show) and {"fp.tt_title", machine_proto.localised_name}
@@ -301,8 +309,8 @@ function builders.beacon(line, parent_flow, metadata)
         local style = "fflib_slot_button_default"
         if beacon.amount_per_machine ~= nil then
             style = "fflib_slot_button_blue"
-            table.insert(tooltip, {"", "\n", {"fp.beacon_build_ratio",
-                lib.format.number(beacon.amount_per_machine, 4)}})
+            table.insert(tooltip, {"", "\n", lib.slots.text("blue",
+                {"fp.beacon_build_ratio", lib.format.number(beacon.amount_per_machine, 4)})})
         end
         table.insert(tooltip, format_effects_tooltip(beacon.effects_tooltip))
 
@@ -394,24 +402,11 @@ local function add_catalysts(line, parent_flow, category, metadata)
         local amount, number_tooltip, secondary_amount = item_views.process_item(metadata.player, proto,
             (item.amount * line.production_ratio), line.machine.amount)
 
-        ---@type LocalisedString, LocalisedString
-        local name_line, temperature_line = {"", {"fp.tt_title_with_note",
-            proto.localised_name, {"fp.catalyst"}}}, ""
-
-        -- Ingredient catalysts carry the base fluid proto, so their temperature needs spelling out.
-        -- It is always configured, since an unconfigured one can't cancel out in the first place.
-        if category == "ingredients" and proto.type == "fluid" then
-            local temperature_data = line.recipe.temperature_data[proto.name]
-            table.insert(name_line--[[@as table]], temperature_data.annotation)
-            temperature_line = {"fp.configured_temperature", line.recipe:get_temperature(proto)}  ---@as LocalisedString
-        end
-
-        local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
-        local tooltip = {"", name_line, temperature_line, number_line}
+        local tooltip = lib.slots.catalyst_tooltip(line.recipe, category, proto, number_tooltip, true)
         local tags = item_action_tags(line, proto, item_category, index, metadata, true)
 
         local button = parent_flow.add{type="sprite-button", sprite=proto.sprite, tags=tags,
-            number=amount, secondary_number=secondary_amount, style="fflib_slot_button_purple",
+            number=amount, secondary_number=secondary_amount, style="fflib_slot_button_pink",
             mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
         item_highlights.register_line_item(metadata.player, button, line, proto, category)
@@ -433,8 +428,8 @@ function builders.products(line, parent_flow, metadata)
             local proto = product.proto
 
             local relevant_flow = nil
-            local style = target and "fflib_slot_button_green" or "fflib_slot_button_default"
-            local priority_line = ""  ---@type LocalisedString
+            local style, note = lib.slots.style(product, target, "products")
+            local priority_line  ---@type LocalisedString?
             local amount, number_tooltip, secondary_amount
             local tags = item_action_tags(line, proto, "product", index, metadata)
             tags.flags.target = target
@@ -446,9 +441,10 @@ function builders.products(line, parent_flow, metadata)
             else
                 relevant_flow = items_flow
 
-                if line.class ~= "Floor" and get_priority_solver(line) == "sequential"
+                if line.class ~= "Floor" and not line.machine_requirement and get_priority_solver(line) == "sequential"
                         and line.recipe.priority_item == proto then
-                    priority_line = {"fp.item_prioritized"}
+                    if not target then style = "fflib_slot_button_blue" end
+                    priority_line = lib.slots.text("blue", {"fp.item_prioritized"})
                 end
 
                 -- items/s/machine does not make sense for lines with subfloors, show items/s instead
@@ -458,10 +454,7 @@ function builders.products(line, parent_flow, metadata)
                 if amount == -1 then goto skip_product end  -- an amount of -1 means it was below the margin of error
             end
 
-            local name_line = target and {"fp.tt_title_with_note", proto.localised_name, {"fp.target"}}
-                or {"fp.tt_title", proto.localised_name}
-            local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""  ---@type LocalisedString
-            local tooltip = {"", name_line, priority_line, number_line}
+            local tooltip = lib.slots.tooltip(proto.localised_name, note, number_tooltip, priority_line)
 
             local button = relevant_flow.add{type="sprite-button", sprite=proto.sprite, style=style,
                 tags=tags, number=amount, secondary_number=secondary_amount,
@@ -489,34 +482,17 @@ local function add_fuel(line, parent_flow, metadata)
         fuel.proto--[[@as FPFuelPrototype]], fuel.amount, line.machine.amount)
     if amount == -1 then return end  -- an amount of -1 means it was below the margin of error
 
-    local name_line = {"fp.tt_title_with_note", fuel.proto.localised_name, {"fp.pu_fuel", 1}} ---@as LocalisedString
-    local temperature_line = ""  ---@type LocalisedString
-    local style = "fflib_slot_button_blue"
-
-    if fuel.proto.type == "fluid" then
-        local temperature_data = fuel.temperature_data  -- exists for any fluid fuel
-        table.insert(name_line--[[@as table]], temperature_data.annotation)
-
-        if fuel.temperature == nil then
-            style = "fflib_slot_button_orange"
-            temperature_line = {"fp.no_temperature_configured"}
-        else
-            temperature_line = {"fp.configured_temperature", fuel.temperature}
-        end
-    end
-
     -- Note when this fuel doesn't carry enough energy to run the machine at full speed,
     -- or so much of it that the machine can't use everything it takes in
     local fuel_performance, wasted_share = line.machine:get_fuel_performance()
-    local performance_line = ""  ---@type LocalisedString
+    local performance_line  ---@type LocalisedString?
     if fuel_performance < 1 then
         performance_line = {"fp.fuel_limits_speed", math.floor(fuel_performance * 100)}
     elseif wasted_share >= 0.01 then
         performance_line = {"fp.fuel_energy_wasted", math.floor(wasted_share * 100)}
     end
 
-    local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""
-    local tooltip = {"", name_line, temperature_line, performance_line, number_line}
+    local style, tooltip = lib.slots.fuel(fuel, number_tooltip, true, performance_line)
 
     local item_proto = prototyper.util.find("items", fuel:get_name_with_temperature(), fuel.proto.type)  ---@as FPItemPrototype
     local flags = {
@@ -557,13 +533,9 @@ function builders.ingredients(line, parent_flow, metadata)
             local proto = ingredient.proto
             local special = (proto.type == "entity" and proto.special)
             local relevant_flow = special and special_flow or items_flow
-            local style = target and "fflib_slot_button_green"
-                or (special and "fflib_slot_button_blue" or "fflib_slot_button_default")
+            local style, note = lib.slots.style(ingredient, target, "ingredients")
             local amount, number_tooltip, secondary_amount
-            local priority_line, temperature_line = "", ""  ---@type LocalisedString, LocalisedString
-            local title = target and {"fp.tt_title_with_note", proto.localised_name, {"fp.target"}}
-                or {"fp.tt_title", proto.localised_name}
-            local name_line = {"", title}
+            local priority_line, temperature_line  ---@type LocalisedString?, LocalisedString?
 
             if special then
                 amount, number_tooltip = lib.format.special_amount(proto.name, part_amount)
@@ -575,27 +547,27 @@ function builders.ingredients(line, parent_flow, metadata)
                 if amount == -1 then goto skip_ingredient end  -- an amount of -1 means it was below the margin of error
 
                 -- A prioritized ingredient paces the line by itself
-                if line.class ~= "Floor" and get_priority_solver(line) == "sequential" and line.recipe.priority_item ~= nil
+                if line.class ~= "Floor" and not line.machine_requirement and get_priority_solver(line) == "sequential"
+                        and line.recipe.priority_item ~= nil and line.recipe.priority_item.type == proto.type
                         and line.recipe.priority_item.name == line.recipe:get_name_with_temperature(proto) then
-                    priority_line = {"fp.item_prioritized"}
+                    if not target then style = "fflib_slot_button_blue" end
+                    priority_line = lib.slots.text("blue", {"fp.item_prioritized"})
                 end
 
                 if proto.type == "fluid" and line.class ~= "Floor" then
                     local temperature_data = line.recipe.temperature_data[proto.name]   -- exists for any fluid ingredient
-                    table.insert(name_line, temperature_data.annotation)
-
                     local temperature = line.recipe:get_temperature(proto)
+                    local configurable = #temperature_data.applicable_values > 1
                     if temperature == nil then
-                        style = "fflib_slot_button_orange"
-                        temperature_line = {"fp.no_temperature_configured"}
-                    else
-                        temperature_line = {"fp.configured_temperature", temperature}
+                        style = "fflib_slot_button_red"
+                    elseif not target and configurable then
+                        style = "fflib_slot_button_blue"
                     end
+                    note, temperature_line = lib.slots.temperature_details(temperature, note, temperature_data, configurable)
                 end
             end
 
-            local number_line = (number_tooltip) and {"", "\n", number_tooltip} or ""  ---@type LocalisedString
-            local tooltip = {"", name_line, temperature_line, priority_line, number_line}
+            local tooltip = lib.slots.tooltip(proto.localised_name, note, number_tooltip, temperature_line, priority_line)
             local tags = item_action_tags(line, proto, "ingredient", index, metadata)
             tags.flags.target = target
 
@@ -703,9 +675,10 @@ local function refresh_production_table(player)
     ---@param indent integer
     local function render_lines(render_floor, indent)
         for line in render_floor:iterator() do
+            local status = line:get_status()
             for _, column_data in ipairs(production_columns) do
                 local flow = table_production.add{type="flow", direction="horizontal"}
-                builders[column_data.name](line, flow, metadata, indent)
+                builders[column_data.name](line, flow, metadata, indent, status)
             end
             table_production.add{type="empty-widget"}
 

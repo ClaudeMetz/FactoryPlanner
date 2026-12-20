@@ -87,6 +87,39 @@ do
     local arrange = require("fixtures").input
 
     local cases = {}
+    cases.testPriorityItemColor = {check=function(context)
+        local build, player = arrange(context), context.player
+        local factory = build.factory("sequential")
+        local line = build.line(factory.top_floor, "plate")
+        for _, item in ipairs{{"iron-ore", "ingredient"}, {"iron-plate", "product"}} do
+            local target = build.target(factory, item[1], item[2], 10)
+            line.recipe.priority_item = target.proto
+            local function check_priority(fixed_count)
+                line.machine.fixed_count = fixed_count
+                solver.update(player, factory)
+                main_dialog.rebuild(player, false)
+                local ui = lib.globals.ui_state(player)
+                local button = gui.require(ui.main_elements.main_frame, {on_gui_click="act_on_line_item",
+                    line_id=line.id, item_category=item[2], item_index=1})
+                assert(button.style.name == "fflib_slot_button_green")
+                local tooltip = ui.tooltips.production_table[button.index]
+                if fixed_count then
+                    assert(tooltip[4] == nil, "A fixed machine count should suppress item priority")
+                else
+                    assert(tooltip[4][3][3][1] == "fp.item_prioritized")
+                end
+            end
+
+            check_priority(2)
+            check_priority(nil)
+            compact_dialog.rebuild(player, false)
+            local compact = gui.require(lib.globals.ui_state(player).compact_elements.compact_frame,
+                {on_gui_click="act_on_compact_item", line_id=line.id, item_category=item[2] .. "s", item_index=1})
+            assert(compact.style.name == "fflib_slot_button_green")
+            factory:remove(target)
+        end
+    end}
+
     for _, solver_name in ipairs{"sequential", "simplex", "gaussian"} do
         cases["testSatisfiedInputPresentation_" .. solver_name] = {check=function(context)
             local build = arrange(context)
@@ -100,6 +133,9 @@ do
             c.close(build.find(f.top_floor.ingredients, "iron-ore").required_amount, 20, solver_name .. " top allocation")
             c.close(build.find(plate.ingredients, "iron-ore").target_amount, 20, solver_name .. " line allocation")
             main_dialog.rebuild(player, false)
+            local output = gui.require(lib.globals.main_elements(player).main_frame,
+                {on_gui_click="act_on_line_item", line_id=plate.id, item_category="product"})
+            c.check(output.style.name == "fflib_slot_button_teal", "Unrequested plates should be teal")
             local count = 0
             for _, button in pairs(lib.globals.main_elements(player).item_boxes.ingredient_item_table.children) do
                 if button.sprite == "item/iron-ore" then
@@ -134,6 +170,7 @@ do
                 if button.sprite == "item/iron-ore" then
                     count = count + 1
                     if button.tags.item_index then
+                        c.check(button.style.name == "fflib_slot_button_default", "Top-level excess ore should stay neutral")
                         c.close(button.number, item_views.process_item(player, ore.proto, 6, nil),
                             solver_name .. " GUI shows only excess consumption")
                     end
@@ -197,7 +234,7 @@ do
             local f = machine_fixture(context)
             local classes = context.classes
             solver.update(f.player, f.factory)
-            -- A producing line appears in compact view; its tooltip must still show only the configured count
+            -- Use a solved count distinct from the configured requirement
             f.first.production_ratio, f.first.machine.amount = 7, 7
             main_dialog.rebuild(f.player, false)
             compact_dialog.rebuild(f.player, false)
@@ -205,12 +242,14 @@ do
             local button = gui.require(ui.main_elements.main_frame, {on_gui_click="act_on_line_machine", machine_id=f.first.machine.id})
             assert(button and button.style.name == "fflib_slot_button_blue")
             local tooltip = ui.tooltips.production_table[button.index]
-            assert(tooltip[3][3][1] == "fp.machine_requirement" and tooltip[3][3][2] == "3.5")
-            assert(tooltip[3][3][4] == nil, "Tooltip must only show the fixed limit")
+            local requirement = tooltip[3][3][3]
+            assert(requirement[1] == "fp.machine_requirement" and requirement[2] == "3.5")
+            assert(requirement[4] == nil, "Tooltip must only show the fixed limit")
             local compact_button = gui.require(ui.compact_elements.compact_frame, {on_gui_click="act_on_compact_machine", line_id=f.first.id})
-            assert(compact_button and compact_button.style.name == "fflib_slot_button_blue")
+            assert(compact_button.style.name == "fflib_slot_button_default" and compact_button.number == 7)
             local compact_tooltip = ui.tooltips.compact_dialog[compact_button.index]
-            assert(compact_tooltip[3][3][1] == "fp.machine_requirement" and compact_tooltip[3][3][2] == "3.5")
+            assert(compact_tooltip[3][3] == "7" and compact_tooltip[3][5][1] == "fp.pl_machine",
+                "Compact view should show the solved machine count")
             f.iron.definition = {type="amount", amount=1}
             f.factory:remove(f.copper)
             solver.update(f.player, f.factory)
@@ -221,16 +260,43 @@ do
         end},
         testMachineRequirementDialog = {check=function(context)
             local f = machine_fixture(context)
-            local classes = context.classes
-            solver.update(f.player, f.factory)
-            main_dialog.rebuild(f.player, false)
-            lib.gui.open_dialog(f.player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
-            local elements = lib.globals.modal_elements(f.player)
-            assert(elements.limit_textfield == nil and elements.force_limit_switch == nil)
-            lib.gui.close_dialog(f.player, "submit")
-            lib.gui.open_dialog(f.player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
-            lib.gui.close_dialog(f.player, "cancel")
+            local player = f.player
+            f.first.machine.fixed_count = 2
+            solver.update(player, f.factory)
+            main_dialog.rebuild(player, false)
+            local function open()
+                lib.gui.open_dialog(player, {dialog="machine", modal_data={machine_id=f.first.machine.id}})
+                return lib.globals.modal_elements(player)
+            end
 
+            local elements = open()
+            assert(elements.fixed_count_checkbox.state and not elements.fixed_count_checkbox.enabled)
+            assert(not elements.fixed_count_textfield.enabled and tonumber(elements.fixed_count_textfield.text) == 3.5)
+            lib.gui.close_dialog(player, "submit")
+            f.iron.active, f.copper.active = false, false
+            solver.update(player, f.factory)
+            elements = open()
+            local field = elements.fixed_count_textfield
+            assert(field.enabled and tonumber(field.text) == 2)
+            elements.fixed_count_checkbox.state = false
+            gui.dispatch(player, elements.fixed_count_checkbox, defines.events.on_gui_checked_state_changed)
+            assert(not field.enabled and field.text == "")
+            lib.gui.close_dialog(player, "submit")
+            assert(f.first.machine.fixed_count == nil)
+
+            elements = open()
+            field = elements.fixed_count_textfield
+            assert(not elements.fixed_count_checkbox.state and not field.enabled)
+            elements.fixed_count_checkbox.state = true
+            gui.dispatch(player, elements.fixed_count_checkbox, defines.events.on_gui_checked_state_changed)
+            assert(field.enabled and not elements.dialog_submit_button.enabled)
+            field.text = "5/2"
+            gui.dispatch(player, field, defines.events.on_gui_text_changed)
+            lib.gui.close_dialog(player, "submit")
+            assert(f.first.machine.amount == 2.5)
+            open()
+            lib.gui.close_dialog(player, "cancel")
+            assert(f.first.machine.fixed_count == 2.5)
         end},
         testTargetOrderRefreshesMachineRequirement = {check=function(context)
             local f = machine_fixture(context)
@@ -282,10 +348,19 @@ do
             solver.update(player, factory)
             -- Surplus-driven recipes can define subfloors, including nested ones
             main_dialog.rebuild(player, false)
+            local frame = lib.globals.main_elements(player).main_frame
+            local ore = gui.require(frame, {on_gui_click="act_on_line_item", line_id=coproduct_line.id,
+                item_category="ingredient", item_index=1})
+            c.check(ore.style.name == "fflib_slot_button_teal", "Imported ore should be teal")
+            local input = gui.require(frame, {on_gui_click="act_on_line_item", line_id=consumer.id,
+                item_category="ingredient", item_index=1})
+            c.check(input.style.name == "fflib_slot_button_default", "Internally supplied plates should stay neutral")
             local button = gui.require(lib.globals.main_elements(player).main_frame,
                 {on_gui_click="act_on_line_recipe", line_id=consumer.id})
             assert(button.style.name == "fflib_slot_button_default", "Surplus recipes must use the ordinary recipe button")
             gui.click(player, button)
+            local defining_recipe = gui.require(frame, {on_gui_click="act_on_line_recipe", line_id=consumer.id})
+            c.check(defining_recipe.style.name == "fflib_slot_button_blue", "The defining recipe should be blue")
             local consumer_floor = consumer.parent
             c.check(consumer_floor ~= top and consumer_floor.first == consumer,
                 "clicking a surplus-driven recipe must create its subfloor")

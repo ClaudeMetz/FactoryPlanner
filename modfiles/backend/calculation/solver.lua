@@ -56,8 +56,18 @@ local function line_ingredients(recipe)
     return ingredients
 end
 
+-- Subfloors are solved per machine of their defining recipe, then scaled by the parent
+---@param line Line
+---@return boolean
+function solver.can_fix_machine_count(line)
+    local floor = line.parent
+    return line.recipe.proto.energy > MINIMUM_ENERGY
+        and (floor.level == 1 or (floor.level == 2 and floor.first == line))
+end
+
 ---@class MachineRequirement
 ---@field count number
+---@field from_machine boolean?
 
 -- Resolve the first usable match in displayed order, including subfloors' defining recipes
 ---@param factory Factory
@@ -70,12 +80,12 @@ local function resolve_machine_requirements(factory)
 
         -- Skip over lines that are blocked or don't calculate machine counts at all
         local blocker = line:get_blocker()
-        if line.recipe.proto.energy > MINIMUM_ENERGY and (not blocker or blocker == "disabled") then
+        if solver.can_fix_machine_count(line) and (not blocker or blocker == "disabled") then
             local recipe_items = {product=line.recipe.products, ingredient=line.recipe.ingredients}
             for category, items in pairs(recipe_items) do
                 for _, item in pairs(items) do
                     local name = (category == "ingredient") and line.recipe:get_name_with_temperature(item) or item.name
-                    local key = item.type .. "/" .. name
+                    local key = structures.pack_item({name=name, type=item.type})
                     first_lines[category][key] = first_lines[category][key] or line.id
                 end
             end
@@ -427,11 +437,16 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
             for k, v in pairs (subfloor_floor_map) do floor_data_map[k] = v end
             for k, v in pairs (subfloor_line_map) do line_data_map[k] = v end
         else  -- Line
-            local requirement = machine_requirements[line_object.id]
             if line_object:get_blocker() then
                 -- A blocked defining recipe disables the entire subtree
                 if line_object == floor.first and floor.level > 1 then break end
             else
+                local requirement = machine_requirements[line_object.id]
+                local fixed_count = line_object.machine.fixed_count
+                if not requirement and fixed_count and solver.can_fix_machine_count(line_object) then
+                    requirement = {count=fixed_count, from_machine=true}
+                end
+
                 table.insert(floor_data.line_ids, line_object.id)
                 line_data_map[line_object.id] = generate_line_data(player, factory, line_object, requirement)
             end
@@ -567,7 +582,7 @@ local function update_item_allocations(floor, category)
             local supplied = math.min(total_flow[key] or 0, item.amount)
             local desired = math.min(target_flow[key] or 0, supplied)
             item.target_amount = desired
-            if line_object.class == "Floor" then item.required_amount = supplied end
+            item.required_amount = supplied
             structures.map.subtract(total_flow, flow, supplied)
             structures.map.subtract(target_flow, flow, desired)
         end
