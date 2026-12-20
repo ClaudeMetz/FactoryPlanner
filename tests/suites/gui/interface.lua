@@ -35,15 +35,14 @@ return {
     testInterfaceFactoryExport = {check=function(context)
         local player = context.player
         local factory = fixtures.factory(context, "Exported")
-        fixtures.factory(context, "Selected")  -- the exported factory doesn't need to be selected
+        local selected = fixtures.factory(context, "Selected")  -- the exported factory doesn't need to be selected
 
         local export = call("export_factory", player.index, factory.id)
         local current = call("export_current_factory", player.index)
         local c = helpers.collector()
         c.equal(export and export.id, factory.id, "exported id")
         c.equal(export and export.name, "Exported", "exported name")
-        c.equal(current and current.name, "Selected", "current factory name")
-        c.check(current and current.id ~= factory.id, "current factory must carry its own id")
+        c.equal(current and current.id, selected.id, "current factory id")
         c.equal(call("export_factory", 999, factory.id), nil, "unknown player")
         c.done()
     end},
@@ -61,7 +60,6 @@ return {
         c.equal(call("export_factory", player.index, floor_id), nil, "floor id")
         c.equal(call("export_factory", player.index, factory.id), nil, "removed factory")
         c.equal(call("export_factory", player.index, foreign.id), nil, "factory outside the player's realm")
-        c.equal(call("open_factory", player.index, foreign.id), false, "opening a foreign factory")
         c.done()
     end},
 
@@ -87,14 +85,6 @@ return {
         assert(lib.context.get(player, "Factory") == first, "Open must select the factory")
         assert(main_dialog.is_in_focus(player), "Open must show the main dialog")
 
-        -- An open modal dialog or context menu is left alone
-        for field, value in pairs{modal_dialog_type="factory", context_menu={}} do
-            context.set(ui_state, field, value)
-            assert(call("open_factory", player.index, second.id) == false, "Open must refuse with " .. field)
-            assert(lib.context.get(player, "Factory") == first, "Refused open must keep the selection")
-            ui_state[field] = nil
-        end
-
         -- A hidden main dialog is shown again with the new selection, out of the districts view
         main_dialog.toggle(player)
         ui_state.districts_view = true
@@ -106,6 +96,43 @@ return {
         local history = lib.globals.player_table(player).context.history
         assert(history.stack[history.position].object_id == second.top_floor.id,
             "Open must be recorded in the history")
+    end},
+
+    testInterfaceOpenFactoryRefusals = {check=function(context)
+        local player = context.player
+        local selected = fixtures.factory(context, "Selected")
+        local other = fixtures.factory(context, "Other")
+        lib.context.set(player, selected)
+        local foreign = context.classes.Factory.init("Foreign", "sequential")
+        context.classes.District.init("Unlisted"):insert(foreign)
+        local ui_state = lib.globals.ui_state(player)
+
+        assert(call("open_factory", 999, other.id) == false, "Open must refuse an unknown player")
+        assert(call("open_factory", player.index, foreign.id) == false, "Open must refuse a foreign factory")
+
+        -- Changing the selection underneath an open modal dialog or context menu would break it
+        for field, value in pairs{modal_dialog_type="factory", context_menu={}} do
+            ui_state[field] = value
+            assert(call("open_factory", player.index, other.id) == false, "Open must refuse with " .. field)
+            ui_state[field] = nil
+        end
+        assert(lib.context.get(player, "Factory") == selected, "Refused opens must keep the selection")
+    end},
+
+    testInterfaceOpenFactoryDropsHeldFactory = {check=function(context)
+        local player = context.player
+        local held = fixtures.factory(context, "Held")
+        local district = context.classes.District.init("Outpost")
+        lib.globals.player_table(player).realm:insert(district)
+        local target = context.classes.Factory.init("Target", "sequential")
+        district:insert(target)
+        main_dialog.rebuild(player, true)
+        local ui_state = lib.globals.ui_state(player)
+        ui_state.held_object_id = held.id
+
+        -- Otherwise the target district's list would offer to place a factory from another district
+        assert(call("open_factory", player.index, target.id) == true, "Open must succeed")
+        assert(ui_state.held_object_id == nil, "Open must drop the held factory")
     end},
 
     testInterfaceOpenFactoryCompactView = {check=function(context)

@@ -116,6 +116,8 @@ local function open_factory(player_index, factory_id)
     -- The compact dialog can't show invalid factories, same as when switching to it
     if ui_state.compact_view and not factory.valid then return false end
 
+    -- Any GUI action drops the held object, and the new list mustn't offer to place one from elsewhere
+    ui_state.held_object_id = nil
     main_dialog.toggle_districts_view(player, true)
     lib.context.set(player, factory)
     lib.context.record(player)  -- the refresh below updates the history buttons

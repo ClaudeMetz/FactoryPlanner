@@ -31,7 +31,7 @@ local current_factory = remote.call("fp-interface", "export_current_factory", pl
 
 **Availability:** from `2.1.24`
 
-This interface returns a list of all of the given player's factories, in the order they appear in, including archived ones. Each factory is a table with the following fields:
+This interface returns a list of all of the given player's factories, grouped by district in list order, including archived ones. Each factory is a table with the following fields:
 
 - `id`: The factory's ID, which doesn't change when the factory is renamed or moved to another district.
 - `name`: The factory's name, which can contain rich text.
@@ -54,8 +54,6 @@ end
 
 This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected. If a recalculation is still pending for it, the table reflects the previous one.
 
-Factories are recalculated very often, so Factory Planner doesn't notify other mods when they change. Instead, call this interface whenever the data is needed, for example when showing it to the player.
-
 The interface expects a player index and a factory ID as arguments. If the player doesn't exist, hasn't been initialized yet, or the factory doesn't exist or belong to the player, it returns `nil`.
 
 ### Example
@@ -70,7 +68,7 @@ local factory = remote.call("fp-interface", "export_factory", player.index, fact
 
 This interface selects the given factory and shows it to the player, either in the main or the compact interface, depending on which one they're using.
 
-The interface expects a player index and a factory ID as arguments. It returns `true` if the factory was opened. It returns `false` if the player doesn't exist, hasn't been initialized yet, the factory doesn't exist or belong to the player, or if the player currently has a Factory Planner dialog (other than the main interface) or context menu open. It also returns `false` for an invalid factory while the player uses the compact interface, as that can't show invalid factories.
+The interface expects a player index and a factory ID as arguments. It returns `true` if the factory was opened. It returns `false` if the player doesn't exist, hasn't been initialized yet, the factory doesn't exist or belong to the player, or if the player currently has a Factory Planner modal dialog or context menu open. It also returns `false` for an invalid factory while the player uses the compact interface, as that can't show invalid factories.
 
 ### Example
 
