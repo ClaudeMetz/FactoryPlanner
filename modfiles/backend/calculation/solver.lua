@@ -760,8 +760,7 @@ end
 ---@param player LuaPlayer
 ---@param factory Factory?
 ---@param flush_cache boolean?
----@param silent boolean? doesn't notify other mods of the change
-function solver.update(player, factory, flush_cache, silent)
+function solver.update(player, factory, flush_cache)
     factory = factory or lib.context.get(player, "Factory")  ---@as Factory
     local floor = lib.context.get(player, "Floor")--[[@as Floor?]] or factory.top_floor
 
@@ -821,7 +820,6 @@ function solver.update(player, factory, flush_cache, silent)
 
     solve_floor(factory.top_floor.id)
     update_factory(factory_data, result_map)
-    if not silent then factory:raise_changed_event(player) end
 end
 
 
