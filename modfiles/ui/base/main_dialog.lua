@@ -194,8 +194,6 @@ end
 function main_dialog.toggle_districts_view(player, force_false)
     local ui_state = lib.globals.ui_state(player)
     ui_state.districts_view = not ui_state.districts_view and not force_false
-
-    lib.gui.run_refresh(player, "district_list")
 end
 
 
@@ -267,7 +265,7 @@ listeners.player = {
         elseif ui_state.compact_view and compact_focus then
             compact_dialog.toggle(player)
             main_dialog.toggle(player)
-            lib.gui.run_refresh(player, "production")
+            lib.gui.run_refresh(player, "factory")
             ui_state.compact_view = false
 
         elseif factory ~= nil and factory.valid then

@@ -226,8 +226,13 @@ listeners.player = {
         if triggers[event.trigger] then
             refresh_district_list(player)
         elseif event.trigger == "production" or event.trigger == "factory" then
-            local title_bar = lib.globals.main_elements(player).title_bar
-            if title_bar and title_bar.search_term then refresh_district_list(player) end
+            local ui_state = lib.globals.ui_state(player)
+            local elements = ui_state.main_elements
+            if elements.title_bar and elements.title_bar.search_term then
+                refresh_district_list(player)
+            elseif event.trigger == "factory" and elements.district_list then
+                elements.district_list.overview_button.toggled = ui_state.districts_view
+            end
         end
     end
 }

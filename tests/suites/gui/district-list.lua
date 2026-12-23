@@ -14,7 +14,7 @@ return {check=function(context)
     source:insert(selected)
     source:insert(moving)
     lib.context.set(player, selected)
-    main_dialog.rebuild(player, false)
+    main_dialog.rebuild(player, true)
     local ui_state = lib.globals.ui_state(player)
 
     local function button(action, id_key, id)
@@ -24,6 +24,23 @@ return {check=function(context)
         local element = assert(button(action, id_key, id), "Missing button: " .. action)
         gui.click(player, element)
     end
+
+    -- Switching views only changes the overview button in the district list
+    local overview = ui_state.main_elements.district_list.overview_button
+    local row = assert(button("select_district", "district_id", source.id))
+    gui.click(player, overview)
+    assert(ui_state.districts_view and overview.toggled and row.valid)
+    gui.click(player, overview)
+    assert(not ui_state.districts_view and not overview.toggled and row.valid)
+
+    -- Returning from compact view must also hide the overview and restore the factory header
+    gui.click(player, overview)
+    gui.click(player, ui_state.main_elements.title_bar.compact_button)
+    gui.click(player, gui.require(ui_state.compact_elements.compact_frame, {on_gui_click="switch_to_main_view"}))
+    assert(main_dialog.is_in_focus(player))
+    assert(not ui_state.districts_view and not overview.toggled)
+    assert(not ui_state.main_elements.districts_box.main_flow.parent.visible)
+    assert(ui_state.main_elements.production_bar.factory_flow.visible)
 
     -- Picking up and cancelling restores ordinary district navigation
     click("pick_up_factory", "factory_id", moving.id)

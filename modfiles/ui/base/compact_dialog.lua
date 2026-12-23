@@ -1012,7 +1012,7 @@ dialog_listeners.gui = {
                 compact_dialog.toggle(player)
 
                 main_dialog.toggle(player)
-                lib.gui.run_refresh(player, "production")
+                lib.gui.run_refresh(player, "factory")
             end
         },
         {

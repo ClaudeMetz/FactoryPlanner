@@ -47,7 +47,6 @@ local function handle_item_button_click(player, tags, action)
         factory:insert(top_level_item)
         solver.update(player, factory, true)
 
-        main_dialog.toggle_districts_view(player, true)
         lib.gui.run_refresh(player, "all")
 
     elseif action == "copy" then  -- copy as SimpleItems makes most sense
