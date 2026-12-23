@@ -19,12 +19,12 @@ Note that if there's some data you'd like to see exposed, please open a Github i
 
 This interface returns the given player's currently selected Factory as a portable table. This uses the same format as Factory Planner's export strings do, but also includes solver results such as machine counts, and products and ingredients.
 
-The interface expects a player index as an argument. If the player doesn't exist, hasn't been initialized yet, or has no factories, it returns `nil`. Otherwise, it returns the factory table (whose format is not documented here). From `2.1.24` on, the table also contains the factory's `id`, which can be used with the interfaces below.
+The interface expects a player index as an argument. If the player doesn't exist, hasn't been initialized yet, or has no factory selected, it returns `nil`. Otherwise, it returns the factory table (whose format is not documented here). From `2.1.24` on, the table also contains the factory's `id`, which can be used with the interfaces below.
 
 ### Example
 
 ```lua
-local current_factory = remote.call("fp-interface", "export_current_factory", player.index})
+local current_factory = remote.call("fp-interface", "export_current_factory", player.index)
 ```
 
 ## `get_factories`
@@ -43,7 +43,7 @@ The interface expects a player index as an argument. If the player doesn't exist
 ### Example
 
 ```lua
-for _, factory in pairs(remote.call("fp-interface", "get_factories", player.index) or {}) do
+for _, factory in ipairs(remote.call("fp-interface", "get_factories", player.index) or {}) do
     game.print(factory.id .. ": " .. factory.name)
 end
 ```
@@ -52,7 +52,7 @@ end
 
 **Availability:** from `2.1.24`
 
-This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected. If a recalculation is still pending for it, the table reflects the previous one.
+This interface returns the given factory as a portable table, in the same format as [`export_current_factory`](#export_current_factory) does. The factory doesn't need to be the one currently selected. The table includes the factory's current configuration. If a recalculation is pending, the solver results may be out of date.
 
 The interface expects a player index and a factory ID as arguments. If the player doesn't exist, hasn't been initialized yet, or the factory doesn't exist or belong to the player, it returns `nil`.
 
@@ -87,7 +87,7 @@ The interface expects a player index as an argument. If the player doesn't exist
 ### Example
 
 ```lua
-local preferences_table = remote.call("fp-interface", "export_preferences", player.index})
+local preferences_table = remote.call("fp-interface", "export_preferences", player.index)
 ```
 
 ## `import_preferences`
@@ -96,10 +96,10 @@ local preferences_table = remote.call("fp-interface", "export_preferences", play
 
 This interface allows overwriting a player's preferences as a table. This does not include any prototype-related preferences.
 
-The interface expects a player index as an argument. If the player doesn't exist, or hasn't been initialized yet, it returns `nil`. Secondly, it expects a table containing the updated preferences (whose format is not documented here). If this table is malformed, an error string is returned. Otherwise, it `true` is returned.
+The interface expects a player index as an argument. If the player doesn't exist, or hasn't been initialized yet, it returns `nil`. Secondly, it expects a table containing the updated preferences (whose format is not documented here). If this table is malformed, an error string is returned. Otherwise, it returns `true`.
 
 ### Example
 
 ```lua
-remote.call("fp-interface", "import_preferences", player.index, {...}})
+remote.call("fp-interface", "import_preferences", player.index, preferences_table)
 ```
