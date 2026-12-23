@@ -7,6 +7,7 @@ jobs:
       || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         # Configurations are discovered within each suite
         suite: [lib, data, generator, solver, gui]
