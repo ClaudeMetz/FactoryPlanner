@@ -18,7 +18,9 @@ return {check=function(context)
     local ui_state = lib.globals.ui_state(player)
 
     local function button(action, id_key, id)
-        return gui.find(ui_state.main_elements.main_frame, {["on_gui_click"]=action, [id_key]=id})
+        local elements = ui_state.main_elements
+        local list = (id_key == "district_id") and elements.district_list.listbox or elements.factory_list.factory_listbox
+        return gui.find(list, {on_gui_click=action, [id_key]=id})
     end
     local function click(action, id_key, id)
         local element = assert(button(action, id_key, id), "Missing button: " .. action)
