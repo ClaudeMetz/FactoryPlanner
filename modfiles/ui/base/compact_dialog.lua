@@ -1,3 +1,5 @@
+local SimpleItem = require("backend.data.SimpleItem")
+
 -- ** UTIL **
 ---@param player LuaPlayer
 ---@return integer width
@@ -173,6 +175,7 @@ local function add_recipe_button(parent_flow, line, relevant_line, metadata)
     end
 
     local tooltip = lib.slots.tooltip(recipe_proto.localised_name, note, warning)
+    local quality = relevant_line.recipe.quality_proto and relevant_line.recipe.quality_proto.name
 
     ---@class ActOnCompactRecipeTags
     ---@field line_id ObjectID
@@ -180,8 +183,9 @@ local function add_recipe_button(parent_flow, line, relevant_line, metadata)
     ---@field flags GUIActionFlags
     local tags = {mod="fp", on_gui_click="act_on_compact_recipe", line_id=line.id, on_gui_hover="set_tooltip",
         context="compact_dialog", flags=flags}
-    local button = parent_flow.add{type="sprite-button", tags=tags, sprite=recipe_proto.sprite, style=style,
-        opacity=opacity, mouse_button_filter={"left-and-right"}, raise_hover_events=true}
+    local button = parent_flow.add{type="sprite-button", tags=tags, sprite=recipe_proto.sprite,
+        quality=quality, style=style, opacity=opacity, mouse_button_filter={"left-and-right"},
+        raise_hover_events=true}
     metadata.tooltips[button.index] = tooltip
 end
 
@@ -318,11 +322,12 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
 
             local tooltip = lib.slots.tooltip(proto.localised_name, note, number_tooltip)
             local button = item_table.add{type="sprite-button", tags=tags, sprite=proto.sprite, number=amount,
+                quality=item.quality_proto and item.quality_proto.name,
                 secondary_number=secondary_amount, style=style, opacity=sprite_opacity(relevant_line),
                 mouse_button_filter={"left-and-right"}, raise_hover_events=true}
             metadata.tooltips[button.index] = tooltip
 
-            item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
+            item_highlights.register_line_item(metadata.player, button, line, item, item_category)
 
             ::skip_item::
         end
@@ -353,16 +358,18 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
             opacity=sprite_opacity(relevant_line), mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
-        item_highlights.register_line_item(metadata.player, button, line, proto, item_category)
+        item_highlights.register_line_item(metadata.player, button, line, item, item_category)
     end
 
     if item_category == "ingredients" and line.machine.fuel then
         local fuel = line.machine.fuel
+        local fuel_proto = fuel.proto  ---@as FPFuelPrototype
         local amount, number_tooltip, secondary_amount = item_views.process_item(metadata.player,
-            fuel.proto--[[@as FPFuelPrototype]], fuel.amount, line.machine.amount)
+            fuel_proto, fuel.amount, line.machine.amount)
         if amount == -1 then return end  -- an amount of -1 means it was below the margin of error
 
         local style, tooltip = lib.slots.fuel(fuel, number_tooltip)
+        local quality = fuel.quality_proto and fuel.quality_proto.name
 
         local flags = {cursor=true, factoriopedia=(lib.get_factoriopedia_proto(fuel.proto) ~= nil)}
         ---@class ActOnCompactFuelTags
@@ -371,19 +378,20 @@ local function add_item_flow(line, relevant_line, item_category, metadata)
         ---@field flags GUIActionFlags
         local tags = {mod="fp", on_gui_click="act_on_compact_item", fuel_id=fuel.id, context="compact_dialog", flags=flags}
 
-        local button = item_table.add{type="sprite-button", tags=tags, sprite=fuel.proto.sprite, style=style,
-            number=amount, secondary_number=secondary_amount, opacity=sprite_opacity(relevant_line),
+        local button = item_table.add{type="sprite-button", tags=tags, sprite=fuel_proto.sprite,
+            quality=quality, style=style, number=amount, secondary_number=secondary_amount,
+            opacity=sprite_opacity(relevant_line),
             mouse_button_filter={"left-and-right"}, raise_hover_events=true}
         metadata.tooltips[button.index] = tooltip
 
-        item_highlights.register(metadata.player, button, fuel.proto--[[@as FPFuelPrototype]], fuel:get_name_with_temperature())
+        item_highlights.register(metadata.player, button, fuel, fuel:get_name_with_temperature())
     end
 end
 
 
 ---@class CompactSummaryItem
 ---@field style string
----@field proto FPItemPrototype
+---@field item SimpleItem
 ---@field tags ActOnCompactItemTags
 ---@field amount number?
 ---@field secondary_amount number?
@@ -410,7 +418,7 @@ local function prepare_summary_items(player, floor, category)
         local style = target and "fflib_slot_button_green" or "fflib_slot_button_default"
         local tooltip = lib.slots.tooltip(proto.localised_name,
             target and lib.slots.text("green", note) or note, number_tooltip)
-        table.insert(items, {proto=proto, tags=tags, style=style, amount=amount,
+        table.insert(items, {item=item, tags=tags, style=style, amount=amount,
             secondary_amount=secondary_amount, tooltip=tooltip})
 
         ::skip_item::
@@ -469,12 +477,14 @@ local function refresh_compact_summary(player, floor)
     local function add_grid(items, count)
         if #items == 0 then return end
         local grid = flow.add{type="table", column_count=count, style="filter_slot_table"}
-        for _, item in ipairs(items) do
-            local button = grid.add{type="sprite-button", tags=item.tags, sprite=item.proto.sprite,
-                number=item.amount, secondary_number=item.secondary_amount, style=item.style,
+        for _, entry in ipairs(items) do
+            local item = entry.item
+            local button = grid.add{type="sprite-button", tags=entry.tags, sprite=item.proto.sprite,
+                quality=item.quality_proto and item.quality_proto.name,
+                number=entry.amount, secondary_number=entry.secondary_amount, style=entry.style,
                 mouse_button_filter={"left-and-right"}, raise_hover_events=true}
-            ui_state.tooltips.compact_dialog[button.index] = item.tooltip
-            item_highlights.register(player, button, item.proto)
+            ui_state.tooltips.compact_dialog[button.index] = entry.tooltip
+            item_highlights.register(player, button, item)
         end
     end
 
@@ -769,14 +779,16 @@ local function handle_item_click(player, tags, action)
         ---@cast item.proto FPItemPrototype
     end
 
+    local simple_item = SimpleItem.init(nil, item.proto--[[@as FPItemPrototype]], item.quality_proto--[[@as FPQualityPrototype?]], amount)
+
     if action == "pipette" then
-        lib.cursor.pipette_item(player, item.proto)
+        lib.cursor.pipette_item(player, simple_item)
 
     elseif action == "filter_entity" then
         lib.cursor.filter_entity(player, item.proto)
 
     elseif action == "put_into_combinator" then
-        lib.cursor.put_into_combinator(player, item.proto, amount)
+        lib.cursor.put_into_combinator(player, simple_item)
 
     elseif action == "factoriopedia" or action == "prototype_explorer" then
         lib.open_prototype_gui(player, item.proto, action)
